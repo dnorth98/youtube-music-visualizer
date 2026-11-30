@@ -1,22 +1,23 @@
-# Neo-Retro Hi-Fi Enclosure — 32×32 LED Matrix Visualizer
+﻿# Neo-Retro Hi-Fi Enclosure — 32×32 LED Matrix Visualizer
 
 Parametric OpenSCAD CAD and print-ready STLs for the **YouTube Music 32×32 LED Matrix Visualizer**, tailored for **Bambu Lab P2S (`256 × 256 × 256 mm`)** single-piece front printing with zero supports.
 
 ## Files
 
-| File | Description |
-| :--- | :--- |
-| [config.scad](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/config.scad) | All hardware & case parameters (panel tolerances, tilt, USB-C offset, diffuser thickness) |
-| [common.scad](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/common.scad) | Shared 2D/3D profiles, Dieter-Rams mic grille generator, tilted body helpers |
-| [main_shell.scad](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/main_shell.scad) | Main `10°` tilted front enclosure (`01_main_shell.stl`) |
-| [accent_ring.scad](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/accent_ring.scad) | Inner accent bezel ring (`02_accent_ring.stl`) |
-| [pixel_grid.scad](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/pixel_grid.scad) | 32×32 (`6.0 mm` pitch) light baffle grid (`03_pixel_grid.stl`) |
-| [diffuser_panel.scad](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/diffuser_panel.scad) | Printed diffuser sheets in `0.4 mm`, `0.6 mm`, and `0.8 mm` (`04_diffuser_*.stl`) |
-| [rear_cover.scad](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/rear_cover.scad) | Flush rear cover with 7 M3 standoffs, USB-C trough, RST/BOOT pinholes (`05_rear_cover.stl`) |
-| [button_caps.scad](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/button_caps.scad) | Side A/B button caps, 2 × A + 2 × B (`06_button_caps_kit.stl`) |
-| [mic_carrier.scad](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/mic_carrier.scad) | Slide-in MAX9814 carrier (`07_mic_carrier.stl`) |
-| [assembly.scad](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/assembly.scad) | Full assembly + hardware mockup for clearance inspection |
-| [export_all.ps1](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/enclosure/export_all.ps1) | Re-generates all STLs into `enclosure/stl/` via OpenSCAD CLI |
+| File | Description | Filament colour |
+| :--- | :--- | :--- |
+| [config.scad](config.scad) | All hardware & case parameters (panel tolerances, tilt, USB-C offset, diffuser thickness) | — |
+| [common.scad](common.scad) | Shared 2D/3D profiles, Dieter-Rams mic grille generator, tilted body helpers | — |
+| [main_shell.scad](main_shell.scad) | Main `10°` tilted front enclosure (`01_main_shell.stl`) | ⬜ Matte warm off-white / light grey |
+| [accent_ring.scad](accent_ring.scad) | Accent frame around the display window (`02_accent_ring.stl`) | 🟧 Matte burnt orange / terracotta |
+| [pixel_grid.scad](pixel_grid.scad) | 32×32 (`6.0 mm` pitch) light baffle grid (`03_pixel_grid.stl`) | ⬛ Matte black |
+| [diffuser_panel.scad](diffuser_panel.scad) | Printed diffuser sheets in `0.4 mm`, `0.6 mm`, and `0.8 mm` (`04_diffuser_*.stl`) | ⬜ Matte white PLA (or natural PETG) |
+| [rear_cover.scad](rear_cover.scad) | Flush rear cover with 7 M3 standoffs, switch hold-down posts, USB-C trough, RST/BOOT pinholes (`05_rear_cover.stl`) | ⬜ Matte warm grey / off-white (match the shell) |
+| [button_caps.scad](button_caps.scad) | Side A/B button caps, 2 × A + 2 × B (`06_button_caps_kit.stl`) | ⬛ Matte charcoal / dark grey |
+| [mic_carrier.scad](mic_carrier.scad) | Slide-in MAX9814 carrier (`07_mic_carrier.stl`) | Any (hidden inside); charcoal to share a plate with the caps |
+| [assembly.scad](assembly.scad) | Full assembly + hardware mockup for clearance inspection | — |
+| [section_check.scad](section_check.scad) | 2D cross-section helper used to verify fits | — |
+| [export_all.ps1](export_all.ps1) | Re-generates all STLs into `enclosure/stl/` via OpenSCAD CLI | — |
 
 ---
 
@@ -37,7 +38,7 @@ Parametric OpenSCAD CAD and print-ready STLs for the **YouTube Music 32×32 LED 
 - Each presses a 6×6 mm tactile switch that sits in a cradle molded onto the inside of the wall.
 - When the cover closes, a post on the rear cover drops into each cradle and stops 0.3 mm above the switch, so it can't lift out.
 - **Wiring:** one switch leg goes to `GND` on the header. The other goes to `A1`/GP27 for A, or `A2`/GP28 for B.
-- **Firmware:** reads them with internal pull-ups. See [firmware/README.md](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/firmware/README.md).
+- **Firmware:** reads them with internal pull-ups. See [firmware/README.md](../firmware/README.md).
 - **Different switch?** If your switch's height differs from 4.0 mm body + 1.1 mm plunger, change `sw_body_h` / `sw_plunger_h` in `config.scad` and re-export.
 - `RST` and `BOOT` stay as paperclip pinholes in the rear cover.
 
@@ -53,7 +54,7 @@ Parametric OpenSCAD CAD and print-ready STLs for the **YouTube Music 32×32 LED 
 - The carrier slides down into a slot in the chin, behind the grille at the **lower-right of the bezel as seen from the front**.
 - Once the carrier is in, the slot floor stops the board sliding back out of its rails. When the LED panel goes in, its bottom edge blocks the carrier's tongue.
 - **Check before printing:** where the capsule sits on your board. The design assumes it's 6.5 mm off the board's center, toward the case's outer edge (`mic_capsule_dx` in `config.scad`).
-- **Wiring:** the red QW/ST wire goes to `VDD`, black to `GND`, and a separate wire runs from `OUT` to the `A0` pad. **Not** the blue or yellow wire, which are I2C. See [firmware/README.md](file:///c:/Users/dnort/OneDrive/Documents/src/youtube-music-visualizer/firmware/README.md).
+- **Wiring:** the red QW/ST wire goes to `VDD`, black to `GND`, and a separate wire runs from `OUT` to the `A0` pad. **Not** the blue or yellow wire, which are I2C. See [firmware/README.md](../firmware/README.md).
 
 ---
 
