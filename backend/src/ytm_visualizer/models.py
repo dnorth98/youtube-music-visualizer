@@ -172,6 +172,7 @@ class DeviceNowPlayingPayload(BaseModel):
     active_speaker_count: int = 0
     palette: list[list[int]]
     artwork_rgb888_b64: str | None = None
+    overlay: SpeakerOverlay | None = None
 
 
 class MatrixDimensions(BaseModel):

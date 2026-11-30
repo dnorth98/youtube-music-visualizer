@@ -134,7 +134,35 @@ class VisualizerController:
             if "text_style" in fields and update.text_style is not None:
                 self.settings.text_style = update.text_style
             if "selected_speaker_id" in fields:
+                changed = update.selected_speaker_id != self.settings.selected_speaker_id
                 self.settings.selected_speaker_id = update.selected_speaker_id
+                if changed:
+                    speakers = (
+                        self.mock_source.get_speakers()
+                        if self.settings.source == SourceMode.MOCK
+                        else self.cast_monitor.get_speakers()
+                    )
+                    active_list = get_active_speakers(
+                        speakers, youtube_music_only=self.settings.youtube_music_only
+                    )
+                    chosen = next(
+                        (s for s in speakers if s.id == update.selected_speaker_id),
+                        active_list[0] if active_list else None,
+                    )
+                    if chosen is not None:
+                        idx = next(
+                            (i for i, s in enumerate(active_list) if s.id == chosen.id),
+                            0,
+                        )
+                        self._overlay_data = {
+                            "speaker_name": chosen.name,
+                            "is_group": chosen.is_group,
+                            "index": idx,
+                            "total": max(1, len(active_list)),
+                            "duration_sec": 3.0,
+                            "expires_mono": time.monotonic() + 3.0,
+                            "message": None,
+                        }
             if "youtube_music_only" in fields and update.youtube_music_only is not None:
                 self.settings.youtube_music_only = update.youtube_music_only
             if "audio_mode" in fields and update.audio_mode is not None:
@@ -364,7 +392,7 @@ class VisualizerController:
         return self._build_snapshot(settings, speakers, active_count, np, overlay, current_art)
 
     def get_device_payload(self, include_art: bool = False) -> DeviceNowPlayingPayload:
-        settings, _speakers, active_count, artwork, np, _overlay, _t, _art = (
+        settings, _speakers, active_count, artwork, np, overlay, _t, _art = (
             self._resolve_context()
         )
         art_b64 = None
@@ -390,6 +418,7 @@ class VisualizerController:
             active_speaker_count=active_count,
             palette=np.palette.as_lists(),
             artwork_rgb888_b64=art_b64,
+            overlay=overlay,
         )
 
     def render_frame(self) -> tuple[bytes, float, StateSnapshot]:
