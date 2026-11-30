@@ -455,6 +455,7 @@ def create_app(
     config_path: str | Path | None = None,
     advertise_mdns: bool = False,
     mdns_port: int = 8000,
+    advertise_ip: str | None = None,
 ) -> FastAPI:
     controller = VisualizerController(
         initial_source=initial_source,
@@ -463,18 +464,22 @@ def create_app(
         config_path=config_path,
     )
     emulator_dir = _resolve_emulator_dir()
-    mdns_advertiser = BackendMDNSAdvertiser(port=mdns_port) if advertise_mdns else None
+    mdns_advertiser = (
+        BackendMDNSAdvertiser(port=mdns_port, advertise_ip=advertise_ip)
+        if advertise_mdns
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         controller.start()
         if mdns_advertiser is not None:
-            mdns_advertiser.start()
+            await mdns_advertiser.start()
         try:
             yield
         finally:
             if mdns_advertiser is not None:
-                mdns_advertiser.stop()
+                await mdns_advertiser.stop()
             controller.stop()
 
     app = FastAPI(

@@ -24,6 +24,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         config_path=cfg_path,
         advertise_mdns=not args.no_mdns,
         mdns_port=args.port,
+        advertise_ip=args.advertise_ip,
     )
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
@@ -85,6 +86,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve_p = sub.add_parser("serve", help="Run the FastAPI backend and local 32x32 emulator UI")
     serve_p.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     serve_p.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
+    serve_p.add_argument(
+        "--advertise-ip",
+        default=None,
+        help="Explicit LAN IPv4 address to advertise via mDNS (overrides auto-detection)",
+    )
     serve_p.add_argument(
         "--mock",
         action="store_true",
