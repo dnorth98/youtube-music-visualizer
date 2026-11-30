@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ytm-visualizer"
+version = "0.1.0"
+description = "YouTube Music + Google Nest now-playing backend and 32x32 RGB LED matrix emulator"
+readme = "../README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "pydantic>=2.0",
+    "pillow",
+    "numpy",
+    "httpx",
+    "pychromecast>=14.0",
+    "zeroconf",
+    "websockets",
+]
+
+[project.scripts]
+ytm-visualizer = "ytm_visualizer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

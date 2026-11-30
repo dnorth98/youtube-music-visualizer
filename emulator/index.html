@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0d13" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="YTM Matrix" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/static/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+    <link rel="apple-touch-icon" href="/static/icon.svg" />
+    <title>YTM Matrix • 32×32 Visualizer</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <div class="brand-text">
+            <h1>YTM Matrix</h1>
+            <span id="ws-pill" class="pill pill-warn">Connecting</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button
+            type="button"
+            id="btn-preview-toggle"
+            class="icon-pill-btn"
+            aria-expanded="false"
+            aria-controls="preview-stage"
+          >
+            <span class="btn-dot"></span>
+            <span>Preview</span>
+          </button>
+          <button
+            type="button"
+            id="btn-settings-open"
+            class="icon-btn"
+            aria-label="Open settings"
+            aria-controls="settings-drawer"
+          >
+            &#9881;
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace" id="workspace">
+        <!-- Collapsible 32x32 HUB75 Matrix Preview (collapsed on mobile by default, open on desktop) -->
+        <section class="panel-stage" id="preview-stage">
+          <div class="hub75-bezel">
+            <span class="screw screw-tl" aria-hidden="true"></span>
+            <span class="screw screw-tr" aria-hidden="true"></span>
+            <span class="screw screw-bl" aria-hidden="true"></span>
+            <span class="screw screw-br" aria-hidden="true"></span>
+
+            <div class="silkscreen-top">
+              <span>ADAFRUIT 32×32 RGB MATRIX</span>
+              <span id="silkscreen-mode">MODE: VISUALIZER</span>
+            </div>
+
+            <div class="canvas-frame">
+              <canvas id="matrix-canvas" width="512" height="512"></canvas>
+            </div>
+
+            <div class="silkscreen-bottom">
+              <span>INTERSTATE 75 W (RP2350)</span>
+              <span id="silkscreen-speaker">NO SPEAKER</span>
+            </div>
+
+            <div class="hw-buttons-bar" aria-label="Interstate 75 W onboard buttons">
+              <button type="button" id="btn-hw-a" class="hw-btn" title="Shortcut: A">
+                <span class="hw-cap">A</span>
+                <span class="hw-label">
+                  <strong>Speaker</strong>
+                  <small>Cycle active</small>
+                </span>
+              </button>
+              <button type="button" id="btn-hw-b" class="hw-btn" title="Shortcut: B">
+                <span class="hw-cap">B</span>
+                <span class="hw-label">
+                  <strong>Mode</strong>
+                  <small>Viz ↔ 8-Bit</small>
+                </span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Primary Mobile-First Column -->
+        <section class="primary-col">
+          <nav class="tab-bar" role="tablist" aria-label="Main sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              data-tab="now-playing"
+              class="tab-btn active"
+            >
+              Now Playing
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-tab="art"
+              class="tab-btn"
+            >
+              8-Bit Art
+            </button>
+          </nav>
+
+          <!-- Tab 1: Now Playing + Speakers + Quick Theme/Brightness -->
+          <div id="tab-now-playing" class="tab-panel">
+            <!-- 1. Now Playing Hero Card -->
+            <div class="card hero-card">
+              <div class="card-header">
+                <span id="player-state-badge" class="badge badge-live">IDLE</span>
+                <div class="segmented compact" id="quick-mode-buttons">
+                  <button type="button" data-mode="VISUALIZER" class="seg-btn active">
+                    Visualizer
+                  </button>
+                  <button type="button" data-mode="PIXEL_ART" class="seg-btn">
+                    8-Bit Art
+                  </button>
+                </div>
+              </div>
+
+              <div class="now-playing-meta">
+                <div class="np-title" id="np-title">Idle — Showing 8-Bit Art</div>
+                <div class="np-artist" id="np-artist">—</div>
+                <div class="np-album" id="np-album"></div>
+                <div class="np-speaker-line" id="np-speaker">Speaker: —</div>
+
+                <div class="progress-wrap">
+                  <div class="progress-track">
+                    <div id="np-progress-fill" class="progress-fill"></div>
+                  </div>
+                  <div class="progress-times">
+                    <span id="np-pos">00:00</span>
+                    <span id="np-dur">00:00</span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="mock-actions" class="action-row hidden">
+                <button type="button" id="btn-mock-prev" class="btn btn-secondary">
+                  Prev
+                </button>
+                <button type="button" id="btn-mock-toggle" class="btn btn-primary">
+                  Play / Pause
+                </button>
+                <button type="button" id="btn-mock-next" class="btn btn-secondary">
+                  Next
+                </button>
+              </div>
+            </div>
+
+            <!-- 2. Google Nest Speakers -->
+            <div class="card">
+              <div class="card-header">
+                <div class="header-left">
+                  <h2>Nest Speakers</h2>
+                  <span id="speaker-count" class="badge">0 active / 0</span>
+                </div>
+                <button type="button" id="btn-rescan" class="btn btn-secondary btn-sm">
+                  Rescan
+                </button>
+              </div>
+              <div id="speaker-list" class="speaker-list"></div>
+            </div>
+
+            <!-- 3. Quick Appearance Controls (Theme + Brightness) -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Theme &amp; Brightness</h2>
+                <span id="brightness-value" class="badge">95%</span>
+              </div>
+
+              <div class="theme-grid" id="theme-buttons">
+                <button type="button" data-theme="RAINBOW" class="theme-chip active">
+                  <span class="theme-dot theme-rainbow"></span>Rainbow
+                </button>
+                <button type="button" data-theme="NEON" class="theme-chip">
+                  <span class="theme-dot" style="background: linear-gradient(135deg, #ff1491, #00ebff)"></span>Neon
+                </button>
+                <button type="button" data-theme="CYBERPUNK" class="theme-chip">
+                  <span class="theme-dot" style="background: linear-gradient(135deg, #ff0073, #00ffc3)"></span>Cyberpunk
+                </button>
+                <button type="button" data-theme="FIRE" class="theme-chip">
+                  <span class="theme-dot" style="background: linear-gradient(135deg, #ff180c, #ff8a00)"></span>Fire
+                </button>
+                <button type="button" data-theme="OCEAN" class="theme-chip">
+                  <span class="theme-dot" style="background: linear-gradient(135deg, #1969ff, #00f5e6)"></span>Ocean
+                </button>
+                <button type="button" data-theme="YTM_RED" class="theme-chip">
+                  <span class="theme-dot" style="background: linear-gradient(135deg, #ff1230, #ff761e)"></span>YTM Red
+                </button>
+                <button type="button" data-theme="ARTWORK" class="theme-chip">
+                  <span class="theme-dot" style="background: linear-gradient(135deg, #94a3b8, #f8fafc)"></span>Artwork
+                </button>
+              </div>
+
+              <div class="brightness-row">
+                <span class="bright-label">Dim</span>
+                <input
+                  type="range"
+                  id="brightness-slider"
+                  aria-label="Matrix brightness"
+                  min="10"
+                  max="100"
+                  value="95"
+                />
+                <span class="bright-label">Max</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Dedicated 8-Bit Art Gallery -->
+          <div id="tab-art" class="tab-panel hidden">
+            <div class="card">
+              <div class="card-header">
+                <div class="header-left">
+                  <h2>8-Bit Art Gallery</h2>
+                  <span id="pixel-art-badge" class="badge">mario</span>
+                </div>
+                <div class="gallery-actions">
+                  <button type="button" id="btn-auto-art" class="btn btn-secondary btn-sm active-outline">
+                    Auto (12s)
+                  </button>
+                  <button type="button" id="btn-next-art" class="btn btn-secondary btn-sm">
+                    Next
+                  </button>
+                </div>
+              </div>
+              <p class="hint-muted gallery-hint">
+                Tap any scene to display it full-size on the 32×32 matrix.
+              </p>
+              <div id="art-gallery" class="art-gallery"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Gear Settings Drawer / Mobile Bottom Sheet -->
+    <div id="settings-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+    <aside
+      id="settings-drawer"
+      class="settings-drawer hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Visualizer Settings"
+    >
+      <div class="drawer-header">
+        <h2>Settings</h2>
+        <button type="button" id="btn-settings-close" class="icon-btn" aria-label="Close settings">
+          &times;
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="drawer-section">
+          <div class="field-label">Display Layout</div>
+          <div class="segmented four-up" id="mode-buttons">
+            <button type="button" data-mode="VISUALIZER" class="seg-btn active">
+              Visualizer
+            </button>
+            <button type="button" data-mode="PIXEL_ART" class="seg-btn">
+              8-Bit Art
+            </button>
+            <button type="button" data-mode="SPECTRUM" class="seg-btn">
+              Spectrum
+            </button>
+            <button type="button" data-mode="ARTWORK" class="seg-btn">
+              Artwork
+            </button>
+          </div>
+
+          <div class="field-label spaced-top">Track Text Style</div>
+          <div class="segmented" id="text-style-buttons">
+            <button type="button" data-text-style="STATIC" class="seg-btn active">
+              Static Cards
+            </button>
+            <button type="button" data-text-style="SCROLL" class="seg-btn">
+              Scroll
+            </button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-row-between">
+            <div class="field-label" style="margin:0">Playback Source</div>
+            <span id="cast-pill" class="pill pill-muted">Cast: Idle</span>
+          </div>
+          <div class="segmented spaced-top-sm" id="source-buttons">
+            <button type="button" data-source="CAST" class="seg-btn active">
+              Google Nest (Live)
+            </button>
+            <button type="button" data-source="MOCK" class="seg-btn">
+              Mock / Demo
+            </button>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="ytm-only" checked />
+            <span>YouTube Music sessions only</span>
+          </label>
+          <p id="cast-error-msg" class="hint-error"></p>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-row-between">
+            <div class="field-label" style="margin:0">MAX9814 Mic Sensitivity</div>
+            <span id="mic-sensitivity-value" class="badge">1.0×</span>
+          </div>
+          <div class="brightness-row drawer-slider-row">
+            <span class="bright-label">Low</span>
+            <input
+              type="range"
+              id="mic-sensitivity-slider"
+              aria-label="MAX9814 mic sensitivity"
+              min="20"
+              max="300"
+              step="10"
+              value="100"
+            />
+            <span class="bright-label">High</span>
+          </div>
+          <p class="hint-muted">Synced to the Interstate 75 W hardware microphone.</p>
+        </div>
+
+        <details class="payload-details">
+          <summary>Emulator Preview (Look &amp; Browser Audio)</summary>
+          <div class="drawer-row-between spaced-top-sm">
+            <div class="field-label" style="margin:0">Panel Look</div>
+            <span id="fps-pill" class="pill pill-muted">0 FPS</span>
+          </div>
+          <div class="emulator-opts">
+            <select id="led-shape" class="select-input" aria-label="LED shape">
+              <option value="round" selected>Round LEDs</option>
+              <option value="square">Square Pixels</option>
+            </select>
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-glow" checked />
+              <span>Glow</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-grid" checked />
+              <span>Grid</span>
+            </label>
+          </div>
+
+          <div class="field-label spaced-top">Preview Audio (Browser Emulator Only)</div>
+          <div class="segmented three-up" id="audio-buttons">
+            <button type="button" data-audio="SIMULATED" class="seg-btn active">
+              Simulated
+            </button>
+            <button type="button" data-audio="MIC" class="seg-btn">
+              Browser Mic
+            </button>
+            <button type="button" data-audio="OFF" class="seg-btn">
+              Off
+            </button>
+          </div>
+          <p id="mic-status" class="hint-muted"></p>
+        </details>
+
+        <details class="payload-details">
+          <summary>Diagnostics &amp; Device Payload</summary>
+          <div class="palette-row">
+            <div class="field-label">Active Palette</div>
+            <div class="swatches" id="palette-swatches"></div>
+          </div>
+          <p class="hint-muted" id="config-path-text">Config: —</p>
+          <pre id="device-payload-json">{}</pre>
+        </details>
+      </div>
+    </aside>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

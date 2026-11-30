@@ -1,0 +1,651 @@
+"""FastAPI backend, REST control plane, device payload API, and WebSocket 32x32 streamer."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import json
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from .artwork import ArtworkManager, ArtworkResult, get_theme_palette
+from .cast_monitor import CastMonitor, build_now_playing, get_active_speakers
+from .config import ConfigStore
+from .mdns import BackendMDNSAdvertiser
+from .mock_source import MockSource
+from .models import (
+    AppSettings,
+    ColorPalette,
+    ColorTheme,
+    DeviceNowPlayingPayload,
+    DeviceRegistrationRequest,
+    DeviceRegistrationResponse,
+    DisplayMode,
+    PixelArtScene,
+    RegisteredDevice,
+    SettingsUpdate,
+    SourceMode,
+    SpeakerInfo,
+    SpeakerOverlay,
+    StateSnapshot,
+)
+from .pixel_art import PIXEL_ART_CATALOG, PIXEL_ART_CYCLE, render_pixel_art, resolve_scene
+from .renderer import (
+    MATRIX_HEIGHT,
+    MATRIX_WIDTH,
+    Matrix32Canvas,
+    MatrixRenderer,
+    SimulatedAudioEngine,
+)
+
+
+BRIGHTNESS_STEPS: tuple[float, ...] = (1.0, 0.65, 0.35, 0.15)
+COLOR_THEME_CYCLE: tuple[ColorTheme, ...] = (
+    ColorTheme.RAINBOW,
+    ColorTheme.NEON,
+    ColorTheme.CYBERPUNK,
+    ColorTheme.FIRE,
+    ColorTheme.OCEAN,
+    ColorTheme.YTM_RED,
+    ColorTheme.ARTWORK,
+)
+
+
+def _resolve_emulator_dir() -> Path:
+    return Path(__file__).resolve().parents[3] / "emulator"
+
+
+class VisualizerController:
+    """Thread-safe coordinator binding CastMonitor, MockSource, ArtworkManager, and Renderer."""
+
+    def __init__(
+        self,
+        initial_source: SourceMode | None = None,
+        youtube_music_only: bool | None = None,
+        enable_cast: bool = True,
+        config_path: str | Path | None = None,
+    ) -> None:
+        self._lock = threading.RLock()
+        self.enable_cast = enable_cast
+        self.config_store = ConfigStore(Path(config_path).expanduser() if config_path else None)
+        self.settings = self.config_store.load()
+        if initial_source is not None:
+            self.settings.source = initial_source
+        if youtube_music_only is not None:
+            self.settings.youtube_music_only = youtube_music_only
+        self.mock_source = MockSource()
+        self.cast_monitor = CastMonitor()
+        self.artwork_manager = ArtworkManager(mock_resolver=self.mock_source.get_artwork)
+        self.audio_engine = SimulatedAudioEngine()
+        self.renderer = MatrixRenderer()
+        self._start_mono = time.monotonic()
+        self._overlay_data: dict[str, Any] | None = None
+        self._devices: dict[str, RegisteredDevice] = {}
+
+    def start(self) -> None:
+        if self.enable_cast:
+            self.cast_monitor.start()
+
+    def stop(self) -> None:
+        if self.enable_cast:
+            self.cast_monitor.stop()
+
+    def _get_active_overlay(self) -> SpeakerOverlay | None:
+        with self._lock:
+            data = self._overlay_data
+            if data is None:
+                return None
+            remaining = data["expires_mono"] - time.monotonic()
+            if remaining <= 0.0:
+                self._overlay_data = None
+                return None
+            return SpeakerOverlay(
+                active=True,
+                speaker_name=data["speaker_name"],
+                is_group=data["is_group"],
+                index=data["index"],
+                total=data["total"],
+                remaining_sec=remaining,
+                duration_sec=data["duration_sec"],
+                message=data["message"],
+            )
+
+    def update_settings(self, update: SettingsUpdate) -> AppSettings:
+        with self._lock:
+            fields = update.model_fields_set
+            if "source" in fields and update.source is not None:
+                if update.source != self.settings.source and "selected_speaker_id" not in fields:
+                    self.settings.selected_speaker_id = None
+                self.settings.source = update.source
+            if "display_mode" in fields and update.display_mode is not None:
+                self.settings.display_mode = update.display_mode
+            if "color_theme" in fields and update.color_theme is not None:
+                self.settings.color_theme = update.color_theme
+            if "pixel_art_scene" in fields and update.pixel_art_scene is not None:
+                self.settings.pixel_art_scene = update.pixel_art_scene
+            if "text_style" in fields and update.text_style is not None:
+                self.settings.text_style = update.text_style
+            if "selected_speaker_id" in fields:
+                self.settings.selected_speaker_id = update.selected_speaker_id
+            if "youtube_music_only" in fields and update.youtube_music_only is not None:
+                self.settings.youtube_music_only = update.youtube_music_only
+            if "audio_mode" in fields and update.audio_mode is not None:
+                self.settings.audio_mode = update.audio_mode
+            if "brightness" in fields and update.brightness is not None:
+                self.settings.brightness = update.brightness
+            if "mic_sensitivity" in fields and update.mic_sensitivity is not None:
+                self.settings.mic_sensitivity = update.mic_sensitivity
+            self.config_store.save(self.settings)
+            return self.settings.model_copy(deep=True)
+
+    def press_button_a(self) -> StateSnapshot:
+        """Hardware Button A: cycle active speakers and flash a 2.5s speaker OSD."""
+        with self._lock:
+            settings = self.settings.model_copy(deep=True)
+        speakers = (
+            self.mock_source.get_speakers()
+            if settings.source == SourceMode.MOCK
+            else self.cast_monitor.get_speakers()
+        )
+        active_list = get_active_speakers(
+            speakers, youtube_music_only=settings.youtube_music_only
+        )
+
+        with self._lock:
+            if not active_list:
+                self._overlay_data = {
+                    "speaker_name": "",
+                    "is_group": False,
+                    "index": 0,
+                    "total": 0,
+                    "duration_sec": 2.0,
+                    "expires_mono": time.monotonic() + 2.0,
+                    "message": "NO ACTIVE",
+                }
+            else:
+                current_id = self.settings.selected_speaker_id
+                cur_idx = next(
+                    (i for i, sp in enumerate(active_list) if sp.id == current_id),
+                    -1,
+                )
+                next_idx = (cur_idx + 1) % len(active_list)
+                next_sp = active_list[next_idx]
+                self.settings.selected_speaker_id = next_sp.id
+                self.settings.display_mode = DisplayMode.VISUALIZER
+                self.config_store.save(self.settings)
+                self._overlay_data = {
+                    "speaker_name": next_sp.name,
+                    "is_group": next_sp.is_group,
+                    "index": next_idx,
+                    "total": len(active_list),
+                    "duration_sec": 3.0,
+                    "expires_mono": time.monotonic() + 3.0,
+                    "message": None,
+                }
+        return self.get_snapshot()
+
+    def press_button_b(self) -> StateSnapshot:
+        """Hardware Button B: toggle between Visualizer and 8-Bit Pixel Art mode."""
+        with self._lock:
+            self._overlay_data = None
+            if self.settings.display_mode == DisplayMode.PIXEL_ART:
+                self.settings.display_mode = DisplayMode.VISUALIZER
+            else:
+                self.settings.display_mode = DisplayMode.PIXEL_ART
+            self.config_store.save(self.settings)
+        return self.get_snapshot()
+
+    def press_button_a_long(self) -> StateSnapshot:
+        """Hardware Button A (~0.8s hold): cycle brightness 100% -> 65% -> 35% -> 15%."""
+        with self._lock:
+            cur = self.settings.brightness
+            next_val = BRIGHTNESS_STEPS[0]
+            for step in BRIGHTNESS_STEPS:
+                if step < cur - 0.02:
+                    next_val = step
+                    break
+            self.settings.brightness = next_val
+            self.config_store.save(self.settings)
+        return self.get_snapshot()
+
+    def press_button_b_long(self) -> StateSnapshot:
+        """Hardware Button B (~0.8s hold): cycle color_theme."""
+        with self._lock:
+            cur = self.settings.color_theme
+            try:
+                idx = COLOR_THEME_CYCLE.index(cur)
+                self.settings.color_theme = COLOR_THEME_CYCLE[(idx + 1) % len(COLOR_THEME_CYCLE)]
+            except ValueError:
+                self.settings.color_theme = COLOR_THEME_CYCLE[0]
+            self.config_store.save(self.settings)
+        return self.get_snapshot()
+
+    def register_device(self, req: DeviceRegistrationRequest) -> DeviceRegistrationResponse:
+        """Register or refresh an Interstate 75 W LED matrix controller."""
+        with self._lock:
+            self._devices[req.device_id] = RegisteredDevice(
+                device_id=req.device_id,
+                name=req.name,
+                ip=req.ip,
+                firmware_version=req.firmware_version,
+                matrix=req.matrix,
+                capabilities=list(req.capabilities),
+                last_seen=time.time(),
+            )
+            settings = self.settings.model_copy(deep=True)
+        return DeviceRegistrationResponse(
+            device_id=req.device_id,
+            display_mode=settings.display_mode,
+            color_theme=settings.color_theme,
+            pixel_art_scene=settings.pixel_art_scene,
+            text_style=settings.text_style,
+            selected_speaker_id=settings.selected_speaker_id,
+            brightness=settings.brightness,
+            mic_sensitivity=settings.mic_sensitivity,
+        )
+
+    def get_devices(self) -> list[RegisteredDevice]:
+        """Return currently registered Interstate 75 W devices."""
+        with self._lock:
+            return [dev.model_copy(deep=True) for dev in self._devices.values()]
+
+    def next_pixel_art(self) -> StateSnapshot:
+        """Cycle through the 8-bit game art scenes (Mario -> ... -> Auto)."""
+        t_sec = time.monotonic() - self._start_mono
+        with self._lock:
+            cur = self.settings.pixel_art_scene
+            if cur == PixelArtScene.AUTO:
+                displayed = resolve_scene(cur, t_sec)
+                idx = PIXEL_ART_CYCLE.index(displayed)
+                self.settings.pixel_art_scene = PIXEL_ART_CYCLE[(idx + 1) % len(PIXEL_ART_CYCLE)]
+            else:
+                idx = PIXEL_ART_CYCLE.index(cur)
+                if idx + 1 >= len(PIXEL_ART_CYCLE):
+                    self.settings.pixel_art_scene = PixelArtScene.AUTO
+                else:
+                    self.settings.pixel_art_scene = PIXEL_ART_CYCLE[idx + 1]
+            self.config_store.save(self.settings)
+        return self.get_snapshot()
+
+    def _resolve_context(
+        self,
+    ) -> tuple[
+        AppSettings,
+        list[SpeakerInfo],
+        int,
+        ArtworkResult | None,
+        Any,
+        SpeakerOverlay | None,
+        float,
+        str,
+    ]:
+        with self._lock:
+            settings = self.settings.model_copy(deep=True)
+        speakers = (
+            self.mock_source.get_speakers()
+            if settings.source == SourceMode.MOCK
+            else self.cast_monitor.get_speakers()
+        )
+        active_count = len(
+            get_active_speakers(speakers, youtube_music_only=settings.youtube_music_only)
+        )
+        probe = build_now_playing(
+            speakers=speakers,
+            selected_speaker_id=settings.selected_speaker_id,
+            youtube_music_only=settings.youtube_music_only,
+            palette=ColorPalette(),
+            source=settings.source,
+        )
+        artwork = None
+        if probe.artwork_url:
+            artwork = self.artwork_manager.get_cached(probe.artwork_url)
+            if artwork is None:
+                self.artwork_manager.ensure_fetched(probe.artwork_url)
+
+        palette = get_theme_palette(
+            settings.color_theme,
+            artwork.palette if artwork is not None else None,
+        )
+        now_playing = build_now_playing(
+            speakers=speakers,
+            selected_speaker_id=settings.selected_speaker_id,
+            youtube_music_only=settings.youtube_music_only,
+            palette=palette,
+            source=settings.source,
+        )
+        t_sec = time.monotonic() - self._start_mono
+        overlay = self._get_active_overlay()
+        current_art = resolve_scene(settings.pixel_art_scene, t_sec).value.lower()
+        return (
+            settings,
+            speakers,
+            active_count,
+            artwork,
+            now_playing,
+            overlay,
+            t_sec,
+            current_art,
+        )
+
+    def _build_snapshot(
+        self,
+        settings: AppSettings,
+        speakers: list[SpeakerInfo],
+        active_count: int,
+        now_playing: Any,
+        overlay: SpeakerOverlay | None,
+        current_art: str,
+    ) -> StateSnapshot:
+        cast_status = self.cast_monitor.status_text if self.enable_cast else "disabled"
+        cast_error = self.cast_monitor.last_error if self.enable_cast else None
+        return StateSnapshot(
+            now_playing=now_playing,
+            speakers=speakers,
+            active_speaker_count=active_count,
+            settings=settings,
+            overlay=overlay,
+            current_pixel_art=current_art,
+            cast_status=cast_status,
+            cast_error=cast_error,
+        )
+
+    def get_snapshot(self) -> StateSnapshot:
+        settings, speakers, active_count, _art, np, overlay, _t, current_art = (
+            self._resolve_context()
+        )
+        return self._build_snapshot(settings, speakers, active_count, np, overlay, current_art)
+
+    def get_device_payload(self, include_art: bool = False) -> DeviceNowPlayingPayload:
+        settings, _speakers, active_count, artwork, np, _overlay, _t, _art = (
+            self._resolve_context()
+        )
+        art_b64 = None
+        if include_art and artwork is not None:
+            art_b64 = base64.b64encode(artwork.rgb32).decode("ascii")
+
+        return DeviceNowPlayingPayload(
+            active=np.active,
+            state=np.player_state,
+            title=np.title,
+            artist=np.artist,
+            album=np.album,
+            speaker=np.speaker_name or "",
+            is_group=np.is_group,
+            position_sec=round(np.position_sec, 2) if np.position_sec is not None else None,
+            duration_sec=round(np.duration_sec, 2) if np.duration_sec is not None else None,
+            display_mode=settings.display_mode,
+            color_theme=settings.color_theme,
+            pixel_art_scene=settings.pixel_art_scene,
+            text_style=settings.text_style,
+            brightness=settings.brightness,
+            mic_sensitivity=settings.mic_sensitivity,
+            active_speaker_count=active_count,
+            palette=np.palette.as_lists(),
+            artwork_rgb888_b64=art_b64,
+        )
+
+    def render_frame(self) -> tuple[bytes, float, StateSnapshot]:
+        settings, speakers, active_count, artwork, np, overlay, t_sec, current_art = (
+            self._resolve_context()
+        )
+        bands, peaks = self.audio_engine.step(
+            player_state=np.player_state,
+            audio_mode=settings.audio_mode,
+            t_sec=t_sec,
+        )
+        rgb = self.renderer.render(
+            now_playing=np,
+            artwork=artwork,
+            bands=bands,
+            peaks=peaks,
+            mode=settings.display_mode,
+            color_theme=settings.color_theme,
+            pixel_art_scene=settings.pixel_art_scene,
+            overlay=overlay,
+            t_sec=t_sec,
+            brightness=settings.brightness,
+            text_style=settings.text_style,
+        )
+        snapshot = self._build_snapshot(settings, speakers, active_count, np, overlay, current_art)
+        return rgb, t_sec, snapshot
+
+    def get_pixel_art_previews(self) -> list[dict[str, Any]]:
+        """Render and cache animated 8-bit preview keyframes for all gallery scenes."""
+        with self._lock:
+            cached = getattr(self, "_pixel_art_previews_cache", None)
+            if cached is not None:
+                return cached
+
+        previews: list[dict[str, Any]] = []
+        sample_times = [i * 0.8 for i in range(10)]
+        for entry in PIXEL_ART_CATALOG:
+            scene = PixelArtScene(entry["id"])
+            frames_b64: list[str] = []
+            for t in sample_times:
+                canvas = Matrix32Canvas()
+                render_pixel_art(canvas, scene, t)
+                frames_b64.append(base64.b64encode(bytes(canvas.buf)).decode("ascii"))
+            previews.append(
+                {
+                    "id": entry["id"],
+                    "label": entry["label"],
+                    "w": MATRIX_WIDTH,
+                    "h": MATRIX_HEIGHT,
+                    "frames_b64": frames_b64,
+                }
+            )
+
+        with self._lock:
+            self._pixel_art_previews_cache = previews
+        return previews
+
+
+def create_app(
+    initial_source: SourceMode | None = None,
+    youtube_music_only: bool | None = None,
+    enable_cast: bool = True,
+    config_path: str | Path | None = None,
+    advertise_mdns: bool = False,
+    mdns_port: int = 8000,
+) -> FastAPI:
+    controller = VisualizerController(
+        initial_source=initial_source,
+        youtube_music_only=youtube_music_only,
+        enable_cast=enable_cast,
+        config_path=config_path,
+    )
+    emulator_dir = _resolve_emulator_dir()
+    mdns_advertiser = BackendMDNSAdvertiser(port=mdns_port) if advertise_mdns else None
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        controller.start()
+        if mdns_advertiser is not None:
+            mdns_advertiser.start()
+        try:
+            yield
+        finally:
+            if mdns_advertiser is not None:
+                mdns_advertiser.stop()
+            controller.stop()
+
+    app = FastAPI(
+        title="YouTube Music 32x32 Visualizer",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+    app.state.controller = controller
+
+    if emulator_dir.exists():
+        app.mount("/static", StaticFiles(directory=str(emulator_dir)), name="static")
+
+    @app.get("/")
+    async def index() -> FileResponse:
+        index_path = emulator_dir / "index.html"
+        if not index_path.exists():
+            raise HTTPException(status_code=404, detail="Emulator UI not found")
+        return FileResponse(index_path)
+
+    @app.get("/api/state", response_model=StateSnapshot)
+    async def get_state() -> StateSnapshot:
+        return controller.get_snapshot()
+
+    @app.get("/api/config")
+    async def get_config() -> dict[str, Any]:
+        with controller._lock:
+            cfg = controller.settings.model_copy(deep=True)
+        return {
+            "config_path": str(controller.config_store.path) if controller.config_store.path else None,
+            "settings": cfg.model_dump(mode="json"),
+        }
+
+    @app.post("/api/settings", response_model=StateSnapshot)
+    async def post_settings(payload: SettingsUpdate) -> StateSnapshot:
+        controller.update_settings(payload)
+        return controller.get_snapshot()
+
+    @app.post("/api/mock/{action}", response_model=StateSnapshot)
+    async def post_mock_action(action: str) -> StateSnapshot:
+        if action == "next":
+            controller.mock_source.next_track()
+        elif action == "prev":
+            controller.mock_source.prev_track()
+        elif action == "toggle":
+            controller.mock_source.toggle_play()
+        else:
+            raise HTTPException(status_code=400, detail=f"Unknown mock action: {action}")
+        return controller.get_snapshot()
+
+    @app.post("/api/mock/speaker/{speaker_id}", response_model=StateSnapshot)
+    async def post_mock_speaker(speaker_id: str) -> StateSnapshot:
+        if not controller.mock_source.set_active_speaker(speaker_id):
+            raise HTTPException(status_code=404, detail=f"Unknown mock speaker: {speaker_id}")
+        return controller.get_snapshot()
+
+    @app.post("/api/cast/rescan", response_model=StateSnapshot)
+    async def post_cast_rescan() -> StateSnapshot:
+        if controller.enable_cast:
+            controller.cast_monitor.rescan()
+        return controller.get_snapshot()
+
+    @app.post("/api/hardware/button/a", response_model=StateSnapshot)
+    async def post_hardware_button_a() -> StateSnapshot:
+        return controller.press_button_a()
+
+    @app.post("/api/hardware/button/b", response_model=StateSnapshot)
+    async def post_hardware_button_b() -> StateSnapshot:
+        return controller.press_button_b()
+
+    @app.post("/api/hardware/button/a-long", response_model=StateSnapshot)
+    async def post_hardware_button_a_long() -> StateSnapshot:
+        return controller.press_button_a_long()
+
+    @app.post("/api/hardware/button/b-long", response_model=StateSnapshot)
+    async def post_hardware_button_b_long() -> StateSnapshot:
+        return controller.press_button_b_long()
+
+    @app.post("/api/devices/register", response_model=DeviceRegistrationResponse)
+    async def post_devices_register(
+        payload: DeviceRegistrationRequest,
+    ) -> DeviceRegistrationResponse:
+        return controller.register_device(payload)
+
+    @app.get("/api/devices")
+    async def get_devices() -> dict[str, Any]:
+        return {"devices": [dev.model_dump(mode="json") for dev in controller.get_devices()]}
+
+    @app.post("/api/pixel-art/next", response_model=StateSnapshot)
+    async def post_pixel_art_next() -> StateSnapshot:
+        return controller.next_pixel_art()
+
+    @app.get("/api/pixel-art/previews")
+    async def get_pixel_art_previews() -> dict[str, Any]:
+        return {"scenes": controller.get_pixel_art_previews()}
+
+    @app.get("/api/device/now-playing", response_model=DeviceNowPlayingPayload)
+    async def get_device_now_playing(
+        include_art: bool = Query(default=False),
+    ) -> DeviceNowPlayingPayload:
+        return controller.get_device_payload(include_art=include_art)
+
+    @app.websocket("/ws/emulator")
+    async def ws_emulator(websocket: WebSocket) -> None:
+        await websocket.accept()
+
+        async def _recv_loop() -> None:
+            while True:
+                raw = await websocket.receive_text()
+                try:
+                    msg: dict[str, Any] = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                if msg.get("type") == "audio_bands":
+                    bands = msg.get("bands")
+                    if isinstance(bands, list):
+                        controller.audio_engine.set_external_bands(bands)
+
+        recv_task = asyncio.create_task(_recv_loop())
+        last_state_sent = 0.0
+        last_state_sig: tuple[Any, ...] | None = None
+
+        try:
+            while True:
+                rgb, t_sec, snapshot = controller.render_frame()
+                sig = (
+                    snapshot.now_playing.title,
+                    snapshot.now_playing.artist,
+                    snapshot.now_playing.speaker_id,
+                    snapshot.now_playing.player_state,
+                    snapshot.settings.source,
+                    snapshot.settings.display_mode,
+                    snapshot.settings.color_theme,
+                    snapshot.settings.pixel_art_scene,
+                    snapshot.settings.text_style,
+                    snapshot.settings.audio_mode,
+                    snapshot.settings.brightness,
+                    snapshot.settings.mic_sensitivity,
+                    snapshot.settings.selected_speaker_id,
+                    snapshot.settings.youtube_music_only,
+                    snapshot.active_speaker_count,
+                    snapshot.current_pixel_art,
+                    bool(snapshot.overlay),
+                    len(snapshot.speakers),
+                    snapshot.cast_status,
+                )
+                now_mono = time.monotonic()
+                if sig != last_state_sig or (now_mono - last_state_sent) >= 0.5:
+                    await websocket.send_json(
+                        {
+                            "type": "state",
+                            "snapshot": snapshot.model_dump(mode="json"),
+                        }
+                    )
+                    last_state_sig = sig
+                    last_state_sent = now_mono
+
+                await websocket.send_json(
+                    {
+                        "type": "frame",
+                        "w": MATRIX_WIDTH,
+                        "h": MATRIX_HEIGHT,
+                        "rgb_b64": base64.b64encode(rgb).decode("ascii"),
+                        "t": round(t_sec, 3),
+                    }
+                )
+                await asyncio.sleep(0.04)
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            pass
+        finally:
+            recv_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await recv_task
+
+    return app

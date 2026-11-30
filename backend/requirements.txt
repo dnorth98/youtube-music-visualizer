@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+pydantic>=2.0
+pillow
+numpy
+httpx
+pychromecast>=14.0
+zeroconf
+websockets
+pytest

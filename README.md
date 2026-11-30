@@ -1,0 +1,112 @@
+# YouTube Music 32×32 LED Matrix Visualizer
+
+Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest** speaker info on a **Raspberry Pi 5** (or Windows/macOS dev machine), previewing it on a local **32×32 RGB LED Matrix Emulator**, and driving an **Adafruit 32×32 RGB LED Matrix** via a **Pimoroni Interstate 75 W (RP2350)** + **MAX9814** microphone amplifier.
+
+## Hardware Target
+
+- **Display**: Adafruit 32×32 RGB LED Matrix Panel (HUB75)
+- **Controller**: Pimoroni Interstate 75 W (RP2350 + RM2 Wi-Fi/BLE, USB-C powered)
+- **Audio Sensor**: MAX9814 electret mic amplifier module (analog ADC sampling on the RP2350 for zero-latency FFT bars)
+- **Backend Host**: Raspberry Pi 5 running Python 3.11+
+- **Playback Targets**: Google Nest speakers & Cast speaker groups (`pychromecast`)
+
+## Repository Structure
+
+```text
+.
+├── backend/
+│   ├── pyproject.toml
+│   ├── requirements.txt
+│   ├── src/ytm_visualizer/
+│   │   ├── artwork.py        # Non-blocking cover fetch, 32x32/12x12 downsample, bright color themes
+│   │   ├── cast_monitor.py   # Google Nest mDNS discovery + active YouTube Music speaker matching
+│   │   ├── cli.py            # `scan` and `serve` CLI commands
+│   │   ├── config.py         # Atomic JSON config persistence + `YTM_VIZ_*` env var overrides
+│   │   ├── mock_source.py    # Offline multi-speaker Nest + YouTube Music demo simulator
+│   │   ├── models.py         # Shared Pydantic v2 models & device payload schema
+│   │   ├── pixel_art.py      # Animated 32x32 8-bit arcade scenes (9 iconic games/classics)
+│   │   ├── renderer.py       # Pure-Python 32x32 RGB888 framebuffer + 3x5 font + pure-black modes + OSD
+│   │   └── server.py         # FastAPI REST endpoints + A/B hardware button handlers + 25 FPS WS stream
+│   └── tests/                # Unit & integration test suite
+├── docs/
+│   └── protocol.md           # Pi 5 <-> Interstate 75 W Wi-Fi provisioning & streaming protocol
+├── emulator/
+│   ├── index.html            # Local 32x32 HUB75 LED matrix emulator & inspector UI
+│   ├── styles.css
+│   └── app.js
+└── firmware/
+    └── README.md             # Interstate 75 W (RP2350) + MAX9814 wiring & firmware roadmap
+```
+
+## Quick Start
+
+### 1. Create a Virtual Environment & Install
+
+```bash
+python3 -m venv --system-site-packages .venv
+# Linux / Raspberry Pi 5:
+source .venv/bin/activate
+# Windows PowerShell:
+# .venv\Scripts\Activate.ps1
+
+pip install -r backend/requirements.txt
+pip install -e backend
+```
+
+### 2. Scan Your LAN for Google Nest Speakers
+
+```bash
+python -m ytm_visualizer scan --timeout 8
+```
+
+### 3. Launch the Local 32×32 LED Matrix Emulator
+
+Live Google Nest mode:
+
+```bash
+python -m ytm_visualizer serve --host 127.0.0.1 --port 8000
+```
+
+Offline Mock / Demo mode (no Nest speakers required):
+
+```bash
+python -m ytm_visualizer serve --mock
+```
+
+Open `http://127.0.0.1:8000` in your browser to inspect:
+- Realistic 32×32 RGB LED panel preview (Round LEDs / Square Pixels, LED Glow, Grid, Brightness)
+- **Onboard Button A & Button B** (`SW_A` cycles active speakers with a 3.0s static full-screen speaker OSD before settling into the clean visualizer; `SW_B` toggles Visualizer ↔ 8-Bit Art; keyboard shortcuts `A` / `B`)
+- **4 matrix display modes**: `Visualizer` (pure black, static track/artist cards or scroll + spectrum bars), `8-Bit Art` (Mario, Zelda Cave, Donkey Kong, Galaga, Space Invaders, Tetris, Pac-Man, Duck Hunt, Breakout — also shown automatically when idle), `Spectrum`, `Artwork`
+- **Live 8-Bit Art Gallery**: 3×3 animated preview grid for all 9 pixel-art scenes right in the emulator UI
+- **Bright LED color themes**: `Rainbow`, `Neon`, `Cyberpunk`, `Fire`, `Ocean`, `YTM Red`, or optional `Artwork`
+- **Google Nest speaker selector** (`Auto` active speaker/group or pin a specific Nest speaker)
+- **MAX9814 audio preview**: `Simulated` beat-reactive bands or live `Browser Mic` 16-band Web Audio FFT
+- Live `/api/device/now-playing` JSON payload preview for the Interstate 75 W
+
+## Configuration (`config.json` & Environment Variables)
+
+Settings updated through the web UI or hardware buttons persist automatically to `~/.config/ytm-visualizer/config.json` (override path with `--config /path/to/config.json` or `YTM_VIZ_CONFIG`).
+
+Optional environment variable overrides (`YTM_VIZ_*`) take precedence at startup:
+- `YTM_VIZ_SOURCE` (`CAST` | `MOCK`)
+- `YTM_VIZ_DISPLAY_MODE` (`VISUALIZER` | `PIXEL_ART` | `SPECTRUM` | `ARTWORK`)
+- `YTM_VIZ_COLOR_THEME` (`RAINBOW` | `NEON` | `CYBERPUNK` | `FIRE` | `OCEAN` | `YTM_RED` | `ARTWORK`)
+- `YTM_VIZ_PIXEL_ART_SCENE` (`AUTO` | `MARIO` | `ZELDA_CAVE` | `DONKEY_KONG` | `GALAGA` | `SPACE_INVADERS` | `TETRIS` | `PACMAN` | `DUCK_HUNT` | `BREAKOUT`)
+- `YTM_VIZ_TEXT_STYLE` (`STATIC` | `SCROLL`)
+- `YTM_VIZ_BRIGHTNESS` (`0.1`..`1.0`)
+- `YTM_VIZ_MIC_SENSITIVITY` (`0.2`..`3.0`)
+- `YTM_VIZ_YOUTUBE_MUSIC_ONLY` (`true` | `false`)
+- `YTM_VIZ_AUDIO_MODE` (`SIMULATED` | `MIC` | `OFF`)
+- `YTM_VIZ_SELECTED_SPEAKER_ID` (speaker ID or `auto`)
+
+## Running Tests
+
+```bash
+pytest -v backend/tests
+```
+
+## Roadmap
+
+1. **Phase 1 (Current)**: Google Nest + YouTube Music capture (`pychromecast`), 32×32 framebuffer renderer, FastAPI + WebSocket backend, local browser LED matrix emulator.
+2. **Phase 2**: Pimoroni Interstate 75 W (RP2350) firmware with MAX9814 ADC DMA/FFT sampling, HUB75 DMA refresh, and Wi-Fi provisioning captive portal.
+3. **Phase 3**: Device registration (`/api/devices/register`) and low-latency metadata/artwork push from Raspberry Pi 5 to registered Interstate 75 W units.

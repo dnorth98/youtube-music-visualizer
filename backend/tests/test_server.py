@@ -1,0 +1,271 @@
+"""Integration tests for FastAPI REST endpoints, A/B hardware buttons, gallery, and WS."""
+
+import base64
+
+from fastapi.testclient import TestClient
+
+from ytm_visualizer.models import ColorTheme, DisplayMode, PixelArtScene, SourceMode, TextStyle
+from ytm_visualizer.renderer import FRAME_BYTE_LEN
+from ytm_visualizer.server import create_app
+
+
+def _make_test_client() -> TestClient:
+    app = create_app(
+        initial_source=SourceMode.MOCK,
+        youtube_music_only=True,
+        enable_cast=False,
+        config_path=None,
+    )
+    return TestClient(app)
+
+
+def test_static_ui_and_state_endpoints():
+    with _make_test_client() as client:
+        root_resp = client.get("/")
+        assert root_resp.status_code == 200
+        for expected in (
+            "apple-mobile-web-app-capable",
+            "manifest.webmanifest",
+            "btn-preview-toggle",
+            "settings-drawer",
+            "btn-hw-a",
+            "btn-hw-b",
+            "art-gallery",
+            "mic-sensitivity-slider",
+        ):
+            assert expected in root_resp.text
+
+        manifest_resp = client.get("/static/manifest.webmanifest")
+        assert manifest_resp.status_code == 200
+        manifest = manifest_resp.json()
+        assert manifest["display"] == "standalone"
+
+        icon_resp = client.get("/static/icon.svg")
+        assert icon_resp.status_code == 200
+        assert "<svg" in icon_resp.text
+
+        js_resp = client.get("/static/app.js")
+        assert js_resp.status_code == 200
+        assert "ws/emulator" in js_resp.text
+
+        state_resp = client.get("/api/state")
+        assert state_resp.status_code == 200
+        snap = state_resp.json()
+        assert snap["settings"]["source"] == "MOCK"
+        assert snap["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
+        assert snap["settings"]["color_theme"] == ColorTheme.RAINBOW.value
+        assert snap["settings"]["text_style"] == TextStyle.STATIC.value
+        assert snap["now_playing"]["active"] is True
+        assert len(snap["speakers"]) == 4
+        assert snap["active_speaker_count"] == 3
+
+
+def test_pixel_art_previews_endpoint_returns_all_9_animated_scenes():
+    with _make_test_client() as client:
+        resp = client.get("/api/pixel-art/previews")
+        assert resp.status_code == 200
+        data = resp.json()
+        scenes = data["scenes"]
+        assert len(scenes) == 9
+        ids = [s["id"] for s in scenes]
+        for expected in ("MARIO", "ZELDA_CAVE", "DONKEY_KONG", "GALAGA", "DUCK_HUNT", "BREAKOUT"):
+            assert expected in ids
+        assert "ZELDA" not in ids
+        for scene in scenes:
+            assert scene["w"] == 32
+            assert scene["h"] == 32
+            assert len(scene["frames_b64"]) == 10
+            assert len(base64.b64decode(scene["frames_b64"][0])) == FRAME_BYTE_LEN
+
+
+def test_settings_update_themes_text_style_pixel_art_and_clear_selected_speaker():
+    with _make_test_client() as client:
+        pin_resp = client.post(
+            "/api/settings",
+            json={
+                "selected_speaker_id": "mock-nest-living",
+                "display_mode": "SPECTRUM",
+                "color_theme": "CYBERPUNK",
+                "pixel_art_scene": "ZELDA_CAVE",
+                "text_style": "SCROLL",
+            },
+        )
+        assert pin_resp.status_code == 200
+        pinned = pin_resp.json()
+        assert pinned["settings"]["selected_speaker_id"] == "mock-nest-living"
+        assert pinned["settings"]["display_mode"] == DisplayMode.SPECTRUM.value
+        assert pinned["settings"]["color_theme"] == ColorTheme.CYBERPUNK.value
+        assert pinned["settings"]["pixel_art_scene"] == PixelArtScene.ZELDA_CAVE.value
+        assert pinned["settings"]["text_style"] == TextStyle.SCROLL.value
+        assert pinned["now_playing"]["speaker_id"] == "mock-nest-living"
+
+        # Omitting selected_speaker_id keeps it pinned
+        keep_resp = client.post("/api/settings", json={"brightness": 0.75, "mic_sensitivity": 1.6})
+        assert keep_resp.status_code == 200
+        assert keep_resp.json()["settings"]["selected_speaker_id"] == "mock-nest-living"
+        assert keep_resp.json()["settings"]["brightness"] == 0.75
+        assert keep_resp.json()["settings"]["mic_sensitivity"] == 1.6
+
+        # Explicit null resets selected_speaker_id back to Auto
+        clear_resp = client.post("/api/settings", json={"selected_speaker_id": None})
+        assert clear_resp.status_code == 200
+        cleared = clear_resp.json()
+        assert cleared["settings"]["selected_speaker_id"] is None
+        assert cleared["now_playing"]["speaker_id"] == "mock-group-home"
+
+        # Cycle 8-bit art scene (ZELDA_CAVE -> DONKEY_KONG)
+        next_art_resp = client.post("/api/pixel-art/next")
+        assert next_art_resp.status_code == 200
+        assert next_art_resp.json()["settings"]["pixel_art_scene"] == PixelArtScene.DONKEY_KONG.value
+
+        # Device payload includes mode, theme, text_style, and 32x32 artwork when requested
+        dev_resp = client.get("/api/device/now-playing?include_art=true")
+        assert dev_resp.status_code == 200
+        dev = dev_resp.json()
+        assert dev["active"] is True
+        assert dev["color_theme"] == ColorTheme.CYBERPUNK.value
+        assert dev["pixel_art_scene"] == PixelArtScene.DONKEY_KONG.value
+        assert dev["text_style"] == TextStyle.SCROLL.value
+        assert dev["brightness"] == 0.75
+        assert dev["mic_sensitivity"] == 1.6
+        assert dev["active_speaker_count"] == 3
+        assert dev["artwork_rgb888_b64"] is not None
+        assert len(base64.b64decode(dev["artwork_rgb888_b64"])) == FRAME_BYTE_LEN
+
+
+def test_hardware_buttons_a_and_b():
+    with _make_test_client() as client:
+        # Switch to 8-bit art via Button B
+        b1 = client.post("/api/hardware/button/b")
+        assert b1.status_code == 200
+        assert b1.json()["settings"]["display_mode"] == DisplayMode.PIXEL_ART.value
+
+        # Press Button B again -> back to Visualizer
+        b2 = client.post("/api/hardware/button/b")
+        assert b2.status_code == 200
+        assert b2.json()["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
+
+        # Switch to PIXEL_ART, then press Button A: should switch to VISUALIZER + cycle active speakers only
+        client.post("/api/hardware/button/b")
+        seen_ids: list[str] = []
+        for _ in range(4):
+            resp = client.post("/api/hardware/button/a")
+            assert resp.status_code == 200
+            snap = resp.json()
+            assert snap["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
+            assert snap["overlay"] is not None
+            assert snap["overlay"]["active"] is True
+            assert snap["overlay"]["duration_sec"] == 3.0
+            assert snap["overlay"]["total"] == 3
+            seen_ids.append(snap["settings"]["selected_speaker_id"])
+
+        # Never selects the idle bedroom speaker, wraps smoothly after 3 active speakers
+        assert "mock-nest-bedroom" not in seen_ids
+        assert len(set(seen_ids[:3])) == 3
+        assert seen_ids[3] == seen_ids[0]
+
+
+def test_hardware_long_presses_and_device_registration():
+    with _make_test_client() as client:
+        # Button A long-press cycles brightness 1.0 -> 0.65 -> 0.35 -> 0.15 -> 1.0
+        client.post("/api/settings", json={"brightness": 1.0})
+        seen_brt = []
+        for _ in range(4):
+            r = client.post("/api/hardware/button/a-long")
+            assert r.status_code == 200
+            seen_brt.append(r.json()["settings"]["brightness"])
+        assert seen_brt == [0.65, 0.35, 0.15, 1.0]
+
+        # Button B long-press cycles through all 7 ColorThemes
+        seen_themes = []
+        for _ in range(7):
+            r = client.post("/api/hardware/button/b-long")
+            assert r.status_code == 200
+            seen_themes.append(r.json()["settings"]["color_theme"])
+        assert len(set(seen_themes)) == 7
+
+        # Device registration and listing
+        reg = client.post(
+            "/api/devices/register",
+            json={
+                "device_id": "i75w-abcd1234",
+                "name": "Living Room Matrix",
+                "ip": "192.168.1.42",
+                "firmware_version": "0.1.0",
+                "matrix": {"width": 32, "height": 32},
+                "capabilities": ["rgb888_art", "max9814_mic"],
+            },
+        )
+        assert reg.status_code == 200
+        reg_data = reg.json()
+        assert reg_data["device_id"] == "i75w-abcd1234"
+        assert reg_data["brightness"] == 1.0
+
+        devs = client.get("/api/devices")
+        assert devs.status_code == 200
+        assert len(devs.json()["devices"]) == 1
+        assert devs.json()["devices"][0]["ip"] == "192.168.1.42"
+
+
+def test_websocket_streams_state_and_32x32_frames_and_accepts_audio_bands():
+    with _make_test_client() as client:
+        with client.websocket_connect("/ws/emulator") as ws:
+            saw_state = False
+            saw_frame = False
+            for _ in range(10):
+                msg = ws.receive_json()
+                if msg["type"] == "state":
+                    saw_state = True
+                    assert msg["snapshot"]["now_playing"]["active"] is True
+                elif msg["type"] == "frame":
+                    saw_frame = True
+                    assert msg["w"] == 32
+                    assert msg["h"] == 32
+                    raw = base64.b64decode(msg["rgb_b64"])
+                    assert len(raw) == FRAME_BYTE_LEN
+                if saw_state and saw_frame:
+                    break
+
+            assert saw_state and saw_frame
+
+            ws.send_json({"type": "audio_bands", "bands": [0.5] * 16})
+            next_msg = ws.receive_json()
+            assert next_msg["type"] in {"frame", "state"}
+
+
+def test_settings_persist_across_restarts_with_config_file(tmp_path):
+    cfg_path = tmp_path / "config.json"
+
+    app1 = create_app(enable_cast=False, config_path=cfg_path)
+    with TestClient(app1) as client1:
+        upd = client1.post(
+            "/api/settings",
+            json={
+                "source": "MOCK",
+                "color_theme": "FIRE",
+                "text_style": "SCROLL",
+                "brightness": 0.6,
+                "mic_sensitivity": 2.1,
+                "selected_speaker_id": "mock-nest-kitchen",
+            },
+        )
+        assert upd.status_code == 200
+
+    # New app instance reading the same config_path restores saved settings
+    app2 = create_app(enable_cast=False, config_path=cfg_path)
+    with TestClient(app2) as client2:
+        state_resp = client2.get("/api/state")
+        assert state_resp.status_code == 200
+        settings = state_resp.json()["settings"]
+        assert settings["source"] == SourceMode.MOCK.value
+        assert settings["color_theme"] == ColorTheme.FIRE.value
+        assert settings["text_style"] == TextStyle.SCROLL.value
+        assert settings["brightness"] == 0.6
+        assert settings["mic_sensitivity"] == 2.1
+        assert settings["selected_speaker_id"] == "mock-nest-kitchen"
+
+        cfg_resp = client2.get("/api/config")
+        assert cfg_resp.status_code == 200
+        cfg_data = cfg_resp.json()
+        assert cfg_data["config_path"] == str(cfg_path)
+        assert cfg_data["settings"]["color_theme"] == ColorTheme.FIRE.value
