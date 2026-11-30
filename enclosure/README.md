@@ -15,6 +15,7 @@ Parametric OpenSCAD CAD and print-ready STLs for the **YouTube Music 32×32 LED 
 | [rear_cover.scad](rear_cover.scad) | Flush rear cover with 7 M3 standoffs, switch hold-down posts, USB-C trough, RST/BOOT pinholes (`05_rear_cover.stl`) | ⬜ Matte warm grey / off-white (match the shell) |
 | [button_caps.scad](button_caps.scad) | Side A/B button caps, 2 × A + 2 × B (`06_button_caps_kit.stl`) | ⬛ Matte charcoal / dark grey |
 | [mic_carrier.scad](mic_carrier.scad) | Slide-in MAX9814 carrier (`07_mic_carrier.stl`) | Any (hidden inside); charcoal to share a plate with the caps |
+| [usb_support.scad](usb_support.scad) | Support column under the UGREEN USB-C adapter, 3 heights (`08_usb_support_kit.stl`) | Any (hidden inside); charcoal to share a plate with the caps |
 | [assembly.scad](assembly.scad) | Full assembly + hardware mockup for clearance inspection | — |
 | [section_check.scad](section_check.scad) | 2D cross-section helper used to verify fits | — |
 | [export_all.ps1](export_all.ps1) | Re-generates all STLs into `enclosure/stl/` via OpenSCAD CLI | — |
@@ -48,6 +49,13 @@ Parametric OpenSCAD CAD and print-ready STLs for the **YouTube Music 32×32 LED 
 - The **diffuser** and **pixel grid** sit inside a locating rim on the back of the frame. The **LED panel** goes in behind the grid.
 - The **rear cover's 7 standoffs** screw into the panel's brass inserts, and the cover screws into the 4 corner heat-set inserts. That clamps the whole stack forward: panel → grid → diffuser → frame → shell seat.
 
+## USB-C Adapter Support (glue-free)
+
+- The UGREEN right-angle adapter is held only by the Interstate 75 W's USB-C socket. Plugging a cable in from the back would push it toward the panel, levering the socket and the HUB75 header.
+- `08_usb_support_kit.stl` is a short column that sits on the panel's circuit board, directly under the adapter's elbow, in a spot with no components. The elbow sits in a shallow cradle on top, so plugging-in force goes into the panel instead of the board.
+- **The kit has three heights.** The measured gap is 11.5 mm. Notches on the base mark each one: 1 = 11.0 mm, 2 = 11.5 mm, 3 = 12.0 mm. Use the tallest one that slides under the elbow with light friction without lifting the adapter.
+- It's trapped between the adapter and the panel, so it needs no glue.
+
 ## MAX9814 Mic (glue-free)
 
 - The board slides into two rails on `07_mic_carrier.stl`, entering from the carrier's bottom end until it hits the stops.
@@ -69,7 +77,7 @@ Every STL exports **already oriented flat on the build plate** and prints **100%
 | **Plate 3** | `03_pixel_grid.stl` | Matte Black PLA | `0.20 mm`, `0.4 mm` nozzle, **Arachne** wall generator | `0.84 mm` ribs slice cleanly as 2 perimeters with zero gap-fill |
 | **Plate 4** | `04_diffuser_0.6mm.stl` *(start here)* | Matte White PLA (or Natural PETG) | `0.12 mm` or `0.15 mm` layers, **100% rectilinear infill** | Print `0.4`, `0.6`, and `0.8 mm` to pick your favorite glow vs crispness |
 | **Plate 5** | `05_rear_cover.stl` | Matte Warm Gray / Off-White PLA | `0.20 mm`, 3 walls, 20% gyroid | Outer rear face on bed; standoffs and switch posts grow upward |
-| **Plate 6** | `06_button_caps_kit.stl` + `07_mic_carrier.stl` | Matte Charcoal / Dark Gray PLA | `0.12 mm`, 100% infill | Caps flange-down; carrier tray-down |
+| **Plate 6** | `06_button_caps_kit.stl` + `07_mic_carrier.stl` + `08_usb_support_kit.stl` | Matte Charcoal / Dark Gray PLA | `0.12 mm`, 100% infill | Caps flange-down; carrier tray-down |
 
 ---
 
@@ -79,7 +87,7 @@ Every STL exports **already oriented flat on the build plate** and prints **100%
 2. **Fit the Mic**: Solder the MAX9814 wires first. Slide the board into `07_mic_carrier.stl` from the carrier's bottom end, capsule facing away from the tray. With the shell still face-down, lower the carrier into the panel pocket and slide it, bottom end first, down into the chin slot behind the grille until it bottoms out. Feed the wires through the hole at the top of the slot into the rear cavity.
 3. **Drop In the Accent Frame**: Lower `02_accent_ring.stl` front-band first into the bezel opening. Its chamfer seats itself.
 4. **Load the Diffuser and Grid**: Drop `04_diffuser_0.6mm.stl` into the frame's back rim, then `03_pixel_grid.stl` with the flange toward the diffuser.
-5. **Install the LED Panel**: Lower the panel face-down onto the pixel grid with the **Interstate 75 W at top-left as seen from the back**. Plug in the UGREEN 90° USB-C adapter. The panel's bottom edge now traps the mic carrier.
+5. **Install the LED Panel**: Lower the panel face-down onto the pixel grid with the **Interstate 75 W at top-left as seen from the back**. Plug in the UGREEN 90° USB-C adapter and slide the chosen USB support column under its elbow. The panel's bottom edge now traps the mic carrier.
 6. **Fit the Side Buttons**: From inside the shell, push an `A` cap (1 dot) through the upper hole in the side wall next to the Interstate 75 W, and a `B` cap (2 dots) through the lower one, flange inside. Drop each tactile switch into its cradle behind the cap, plunger facing the wall and legs pointing inward. Wire them to `GND`, `A1` and `A2`, and wire the mic: red QW/ST wire to `VDD`, black to `GND`, and `OUT` to the `A0` pad.
 7. **Close Up**: Lower the cover over the USB-C port. Its two posts drop into the switch cradles and hold the switches down. Start the **7 × M3×12** screws into the panel's brass inserts (snug, don't overtighten), then the **4 × M3×8** corner screws into the heat-set inserts.
 8. **Route the Cable**: Plug the USB-C cord into the UGREEN port, press it into the rear trough, and run it out through the notch in the heel.

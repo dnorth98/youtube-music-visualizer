@@ -16,6 +16,7 @@ use <diffuser_panel.scad>
 use <rear_cover.scad>
 use <button_caps.scad>
 use <mic_carrier.scad>
+use <usb_support.scad>
 
 explode         = 0;
 show_hardware   = true;
@@ -62,10 +63,11 @@ module hardware_mockup() {
 
     // 4. UGREEN 90-deg USB-C adapter bridging from I75W edge to (usbc_x, usbc_y)
     color([0.42, 0.45, 0.54]) {
-        translate([usbc_x, usbc_y, z_panel_back + 13.0])
-            linear_extrude(height = 26.0, center = true)
+        // Vertical body: elbow underside 11.5 mm above the panel PCB, tip at 26 mm
+        translate([usbc_x, usbc_y, z_panel_back + 11.5])
+            linear_extrude(height = 14.5)
                 stadium_2d(6.2, 12.2);
-        translate([(-41.1 + usbc_x) / 2, usbc_y, z_panel_back + 11.5])
+        translate([(-41.1 + usbc_x) / 2, usbc_y, z_panel_back + 14.5])
             cube([abs(-41.1 - usbc_x) + 4.0, 10.0, 6.0], center = true);
     }
 
@@ -79,6 +81,10 @@ module hardware_mockup() {
 }
 
 module assembled_scene() {
+    // Part 8: USB-C adapter support column (on panel PCB, under the adapter elbow)
+    color([0.20, 0.21, 0.23])
+        translate([usbc_x, usbc_y, z_panel_back + explode * 0.4])
+            usb_support(11.5, 2);
     // Part 7: Mic carrier
     color([0.20, 0.21, 0.23])
         mic_carrier_assembly();

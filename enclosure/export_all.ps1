@@ -18,7 +18,8 @@ $jobs = @(
     @{ Input = "diffuser_panel.scad"; Output = "04_diffuser_0.8mm.stl";  Args = @("-D", "diffuser_t=0.80") },
     @{ Input = "rear_cover.scad";     Output = "05_rear_cover.stl";      Args = @() },
     @{ Input = "button_caps.scad";    Output = "06_button_caps_kit.stl"; Args = @() },
-    @{ Input = "mic_carrier.scad";    Output = "07_mic_carrier.stl";     Args = @() }
+    @{ Input = "mic_carrier.scad";    Output = "07_mic_carrier.stl";     Args = @() },
+    @{ Input = "usb_support.scad";    Output = "08_usb_support_kit.stl"; Args = @() }
 )
 
 foreach ($job in $jobs) {
