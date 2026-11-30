@@ -99,6 +99,81 @@ Optional environment variable overrides (`YTM_VIZ_*`) take precedence at startup
 - `YTM_VIZ_AUDIO_MODE` (`SIMULATED` | `MIC` | `OFF`)
 - `YTM_VIZ_SELECTED_SPEAKER_ID` (speaker ID or `auto`)
 
+## Deploying on Raspberry Pi 5 (Debian 12 Bookworm)
+
+### 1. Install Debian 12 Prerequisites
+
+```bash
+sudo apt update
+sudo apt install -y git python3-venv python3-pip libjpeg-dev zlib1g-dev avahi-daemon
+```
+
+> Debian 12 enforces PEP 668 externally-managed Python, so installing inside a `.venv` keeps system Python untouched. `avahi-daemon` ensures `.local` mDNS discovery works reliably for both Google Nest speakers and the Interstate 75 W.
+
+### 2. Clone & Install the Backend
+
+```bash
+cd ~
+git clone https://github.com/dnorth98/youtube-music-visualizer.git
+cd youtube-music-visualizer
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip wheel
+pip install -r backend/requirements.txt
+pip install -e backend
+```
+
+### 3. Verify Discovery & Manual Run
+
+```bash
+python -m ytm_visualizer scan --timeout 8
+python -m ytm_visualizer serve --host 0.0.0.0 --port 8000
+```
+
+Open `http://<pi-hostname>.local:8000` (or `http://<pi-ip>:8000`) from your phone on the same Wi-Fi network.
+
+### 4. Auto-Start on Boot (`systemd`)
+
+Create `/etc/systemd/system/ytm-visualizer.service` (replace `pi` with your Linux username if different):
+
+```bash
+sudo tee /etc/systemd/system/ytm-visualizer.service > /dev/null <<'EOF'
+[Unit]
+Description=YouTube Music 32x32 Visualizer Backend
+After=network-online.target avahi-daemon.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/youtube-music-visualizer
+ExecStart=/home/pi/youtube-music-visualizer/.venv/bin/python -m ytm_visualizer serve --host 0.0.0.0 --port 8000
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now ytm-visualizer
+sudo systemctl status ytm-visualizer
+```
+
+Useful maintenance commands:
+```bash
+# View live service logs
+journalctl -u ytm-visualizer -f
+
+# Pull updates and restart
+cd ~/youtube-music-visualizer && git pull && sudo systemctl restart ytm-visualizer
+
+# Inspect persisted settings
+cat ~/.config/ytm-visualizer/config.json
+```
+
 ## Running Tests
 
 ```bash
