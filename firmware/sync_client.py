@@ -2,11 +2,14 @@
 
 import asyncio
 import binascii
+import gc
 import json
+import select
 import socket
 import time
 
 FRAME_BYTE_LEN = 32 * 32 * 3
+_NONBLOCK_ERRNOS = (11, 35, 36, 115, 119, 10035)
 
 
 def _ticks_ms():
@@ -68,6 +71,29 @@ def decode_chunked_body(raw_bytes):
         out.extend(raw_bytes[pos : pos + chunk_len])
         pos += chunk_len + 2
     return bytes(out)
+
+
+def _is_http_response_complete(raw_bytes):
+    """Return True as soon as a complete HTTP/1.1 response body has been received."""
+    sep = raw_bytes.find(b"\r\n\r\n")
+    if sep < 0:
+        return False
+    head_raw = raw_bytes[:sep].decode("utf-8")
+    body_start = sep + 4
+    for line in head_raw.split("\r\n")[1:]:
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        kl = k.strip().lower()
+        if kl == "content-length":
+            try:
+                expected = int(v.strip())
+                return len(raw_bytes) - body_start >= expected
+            except ValueError:
+                return False
+        if kl == "transfer-encoding" and "chunked" in v.lower():
+            return raw_bytes.find(b"0\r\n\r\n", body_start) >= 0
+    return False
 
 
 def parse_http_response(raw_bytes):
@@ -209,6 +235,18 @@ class DeviceState:
                     "remaining_sec": rem,
                     "expires_ms": now_ms + int(rem * 1000),
                 }
+            elif ov_type == "no_music":
+                self.remote_overlay = None
+                self.remote_theme_osd = None
+                self.remote_mode_osd = {
+                    "kind": "no_music",
+                    "mode": str(ov.get("mode") or "VISUALIZER").upper(),
+                    "index": int(ov.get("index") or 0),
+                    "total": int(ov.get("total") or 3),
+                    "duration_sec": dur,
+                    "remaining_sec": rem,
+                    "expires_ms": now_ms + int(rem * 1000),
+                }
             elif ov_type == "mode" and ov.get("mode"):
                 self.remote_overlay = None
                 self.remote_theme_osd = None
@@ -314,6 +352,30 @@ class DeviceState:
                 "expires_ms": now_ms + int(rem * 1000),
                 "message": overlay.get("message"),
             }
+        if action == "b" and isinstance(overlay, dict) and overlay.get("active"):
+            ov_type = overlay.get("overlay_type")
+            dur = float(overlay.get("duration_sec") or 3.0)
+            rem = float(overlay.get("remaining_sec") or dur)
+            if ov_type == "no_music":
+                return {
+                    "kind": "no_music",
+                    "mode": str(overlay.get("mode") or "VISUALIZER").upper(),
+                    "index": int(overlay.get("index") or 0),
+                    "total": int(overlay.get("total") or 3),
+                    "duration_sec": dur,
+                    "remaining_sec": rem,
+                    "expires_ms": now_ms + int(rem * 1000),
+                }
+            if ov_type == "mode" and overlay.get("mode"):
+                return {
+                    "kind": "mode",
+                    "mode": str(overlay.get("mode")).upper(),
+                    "index": int(overlay.get("index") or 0),
+                    "total": int(overlay.get("total") or 3),
+                    "duration_sec": dur,
+                    "remaining_sec": rem,
+                    "expires_ms": now_ms + int(rem * 1000),
+                }
         return None
 
     def interpolated_position(self, now_ms=None):
@@ -349,6 +411,20 @@ class DeviceState:
         }
 
 
+def _wifi_diag():
+    try:
+        import network
+
+        sta = network.WLAN(network.STA_IF)
+        try:
+            rssi = sta.status("rssi")
+        except Exception:
+            rssi = "?"
+        return "conn=" + str(sta.isconnected()) + " st=" + str(sta.status()) + " rssi=" + str(rssi)
+    except Exception:
+        return "wifi=host"
+
+
 class SyncClient:
     """Asyncio HTTP/1.1 client for the Raspberry Pi 5 YouTube Music backend."""
 
@@ -358,7 +434,7 @@ class SyncClient:
         device_id,
         device_name="YTM Matrix",
         firmware_version="0.1.0",
-        timeout_sec=3.0,
+        timeout_sec=2.0,
     ):
         self.backend_url = (backend_url or "").strip().rstrip("/")
         self.device_id = device_id
@@ -366,19 +442,113 @@ class SyncClient:
         self.firmware_version = firmware_version
         self.timeout_sec = timeout_sec
         self.host, self.port, self.base_path = parse_http_url(self.backend_url)
+        self._addr = None
+        self._sock = None
+        self._lock = asyncio.Lock()
+
+    def close(self):
+        """Close the persistent keep-alive socket if open."""
+        sock = self._sock
+        self._sock = None
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
 
     def set_backend_url(self, backend_url):
+        self.close()
         self.backend_url = (backend_url or "").strip().rstrip("/")
         self.host, self.port, self.base_path = parse_http_url(self.backend_url)
+        self._addr = None
 
-    async def _request_json(self, method, path, json_body=None):
+    async def _async_connect(self, addr, deadline_ms):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setblocking(False)
+        try:
+            try:
+                sock.connect(addr)
+            except OSError as exc:
+                err = exc.args[0] if exc.args else None
+                if err not in _NONBLOCK_ERRNOS:
+                    raise
+
+            while True:
+                if _ticks_diff(_ticks_ms(), deadline_ms) >= 0:
+                    raise OSError(110, "ETIMEDOUT")
+                _, w, e = select.select([], [sock], [sock], 0)
+                if e:
+                    raise OSError(110, "ETIMEDOUT")
+                if w:
+                    return sock
+                await asyncio.sleep(0.02)
+        except Exception:
+            try:
+                sock.close()
+            except Exception:
+                pass
+            raise
+
+    async def _async_sendall(self, sock, data, deadline_ms):
+        sent = 0
+        total = len(data)
+        while sent < total:
+            if _ticks_diff(_ticks_ms(), deadline_ms) >= 0:
+                raise OSError(110, "ETIMEDOUT")
+            _, w, e = select.select([], [sock], [sock], 0)
+            if e:
+                raise OSError(104, "ECONNRESET")
+            if not w:
+                await asyncio.sleep(0.02)
+                continue
+            try:
+                n = sock.send(data[sent:])
+            except OSError as exc:
+                err = exc.args[0] if exc.args else None
+                if err in _NONBLOCK_ERRNOS:
+                    await asyncio.sleep(0.02)
+                    continue
+                raise
+            if not n:
+                raise OSError(104, "ECONNRESET")
+            sent += n
+
+    async def _async_recv_response(self, sock, deadline_ms):
+        buf = bytearray()
+        eof = False
+        while True:
+            if _ticks_diff(_ticks_ms(), deadline_ms) >= 0:
+                raise OSError(110, "ETIMEDOUT")
+            r, _, e = select.select([sock], [], [sock], 0)
+            if e:
+                raise OSError(104, "ECONNRESET")
+            if not r:
+                await asyncio.sleep(0.02)
+                continue
+            try:
+                chunk = sock.recv(1024)
+            except OSError as exc:
+                err = exc.args[0] if exc.args else None
+                if err in _NONBLOCK_ERRNOS:
+                    await asyncio.sleep(0.02)
+                    continue
+                raise
+            if not chunk:
+                eof = True
+                break
+            buf.extend(chunk)
+            if _is_http_response_complete(buf):
+                break
+        return buf, eof
+
+    async def _request_json(self, method, path, json_body=None, retries=1):
         full_path = self.base_path + path
         body_bytes = b""
         headers = [
             method + " " + full_path + " HTTP/1.1",
             "Host: " + self.host + ":" + str(self.port),
             "Accept: application/json",
-            "Connection: close",
+            "Connection: keep-alive",
         ]
         if json_body is not None:
             body_bytes = json.dumps(json_body).encode("utf-8")
@@ -388,38 +558,59 @@ class SyncClient:
             headers.append("Content-Length: 0")
 
         req_bytes = ("\r\n".join(headers) + "\r\n\r\n").encode("utf-8") + body_bytes
+        timeout_ms = int(self.timeout_sec * 1000)
 
-        sock = None
-        try:
-            addr = socket.getaddrinfo(self.host, self.port)[0][-1]
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(1.0)
-            sock.connect(addr)
-            sock.sendall(req_bytes)
-
-            chunks = []
-            while True:
-                chunk = sock.recv(1024)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-
-            status, _, resp_body = parse_http_response(b"".join(chunks))
-            if status < 200 or status >= 300:
-                print("HTTP status:", status, full_path)
-                return None
-            if not resp_body:
-                return {}
-            return json.loads(resp_body.decode("utf-8"))
-        except Exception as exc:
-            print("Sync err:", exc)
-            return None
-        finally:
-            if sock is not None:
+        async with self._lock:
+            for attempt in range(retries + 1):
+                stage = "dns"
+                reused = self._sock is not None
+                deadline_ms = _ticks_ms() + timeout_ms
                 try:
-                    sock.close()
-                except Exception:
-                    pass
+                    if not reused:
+                        if self._addr is None:
+                            self._addr = socket.getaddrinfo(self.host, self.port)[0][-1]
+                        stage = "connect"
+                        self._sock = await self._async_connect(self._addr, deadline_ms)
+
+                    stage = "send"
+                    await self._async_sendall(self._sock, req_bytes, deadline_ms)
+
+                    stage = "recv"
+                    buf, eof = await self._async_recv_response(self._sock, deadline_ms)
+
+                    if eof and len(buf) == 0:
+                        self.close()
+                        if attempt < retries:
+                            continue
+                        print("Sync err: eof", self.host, self.port, full_path, _wifi_diag())
+                        return None
+
+                    stage = "parse"
+                    raw_resp = bytes(buf)
+                    status, resp_headers, resp_body = parse_http_response(raw_resp)
+                    conn_hdr = resp_headers.get("connection", "").lower()
+                    has_len = (
+                        "content-length" in resp_headers
+                        or "chunked" in resp_headers.get("transfer-encoding", "").lower()
+                    )
+                    if eof or conn_hdr == "close" or not has_len:
+                        self.close()
+
+                    if status < 200 or status >= 300:
+                        print("HTTP status:", status, full_path)
+                        return None
+                    if not resp_body:
+                        return {}
+                    return json.loads(resp_body.decode("utf-8"))
+                except Exception as exc:
+                    self.close()
+                    self._addr = None
+                    if attempt < retries:
+                        gc.collect()
+                        await asyncio.sleep(0.05 if reused else 0.15)
+                        continue
+                    print("Sync err:", stage, self.host, self.port, full_path, exc, _wifi_diag())
+                    return None
 
     async def register(self, ip_addr):
         """Send `POST /api/devices/register` and return registration config or None."""
@@ -431,12 +622,12 @@ class SyncClient:
             "matrix": {"width": 32, "height": 32},
             "capabilities": ["rgb888_art", "max9814_mic"],
         }
-        return await self._request_json("POST", "/api/devices/register", json_body=payload)
+        return await self._request_json("POST", "/api/devices/register", json_body=payload, retries=1)
 
     async def fetch_now_playing(self):
         """Poll `GET /api/device/now-playing`."""
-        return await self._request_json("GET", "/api/device/now-playing")
+        return await self._request_json("GET", "/api/device/now-playing", retries=1)
 
     async def send_button(self, action):
         """Send `POST /api/hardware/button/{action}` (`a`, `b`, `a-long`, `b-long`)."""
-        return await self._request_json("POST", "/api/hardware/button/" + action)
+        return await self._request_json("POST", "/api/hardware/button/" + action, retries=1)

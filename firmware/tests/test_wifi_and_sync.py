@@ -2,13 +2,22 @@
 
 import struct
 
-from sync_client import DeviceState, decode_chunked_body, parse_http_response, parse_http_url
+import sync_client
+from sync_client import (
+    DeviceState,
+    SyncClient,
+    _is_http_response_complete,
+    decode_chunked_body,
+    parse_http_response,
+    parse_http_url,
+)
 from wifi_provision import (
     build_captive_dns_response,
     build_mdns_ptr_query,
     default_config,
     handle_setup_post,
     load_config,
+    normalize_backend_url,
     parse_form_urlencoded,
     parse_mdns_response,
     render_setup_html,
@@ -154,8 +163,17 @@ def test_mdns_ptr_query_and_compressed_response_parsing():
 
 
 def test_http_url_and_response_parsing():
+    assert normalize_backend_url("192.168.1.163:8000/") == "http://192.168.1.163:8000"
+    assert normalize_backend_url("  http://192.168.1.163:8000/ ") == "http://192.168.1.163:8000"
+    assert normalize_backend_url("") == ""
+
     assert parse_http_url("http://192.168.1.50:8000/") == ("192.168.1.50", 8000, "")
     assert parse_http_url("http://pi5.local/sub") == ("pi5.local", 80, "/sub")
+
+    assert _is_http_response_complete(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel") is False
+    assert _is_http_response_complete(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello") is True
+    assert _is_http_response_complete(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n") is False
+    assert _is_http_response_complete(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n") is True
 
     chunked = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"
     assert decode_chunked_body(chunked) == b"hello world"
@@ -286,3 +304,174 @@ def test_device_state_updates_interpolation_and_synced_overlays():
     assert overlay["speaker_name"] == "Kitchen"
     assert state.state == "PAUSED"
     assert state.interpolated_position(now_ms=9000) == 30.0
+
+    # Synced no_music overlay from /api/device/now-playing
+    state.apply_now_playing(
+        dict(
+            base_payload,
+            active=False,
+            active_speaker_count=0,
+            overlay={
+                "active": True,
+                "overlay_type": "no_music",
+                "mode": "VISUALIZER",
+                "index": 0,
+                "total": 3,
+                "duration_sec": 3.0,
+                "remaining_sec": 2.7,
+            },
+        ),
+        now_ms=10000,
+    )
+    assert state.remote_mode_osd is not None
+    assert state.remote_mode_osd["kind"] == "no_music"
+    assert state.remote_mode_osd["mode"] == "VISUALIZER"
+    assert state.remote_mode_osd["duration_sec"] == 3.0
+    assert state.remote_theme_osd is None
+    assert state.remote_overlay is None
+
+    # Button B snapshot returns no_music OSD dict when server emits no_music
+    b_osd = state.apply_button_snapshot(
+        "b",
+        {
+            "settings": {"display_mode": "VISUALIZER"},
+            "now_playing": {"active": False, "player_state": "IDLE"},
+            "overlay": {
+                "active": True,
+                "overlay_type": "no_music",
+                "mode": "VISUALIZER",
+                "index": 0,
+                "total": 3,
+                "duration_sec": 3.0,
+                "remaining_sec": 3.0,
+            },
+        },
+        now_ms=11000,
+    )
+    assert b_osd is not None
+    assert b_osd["kind"] == "no_music"
+    assert b_osd["duration_sec"] == 3.0
+
+
+def _run_coro(coro):
+    try:
+        while True:
+            coro.send(None)
+    except StopIteration as done:
+        return done.value
+
+
+def test_sync_client_retries_transient_timeout(monkeypatch):
+    from types import SimpleNamespace
+
+    attempts = {"count": 0}
+
+    class FakeSocket:
+        def __init__(self, *args, **kwargs):
+            self._sent = False
+
+        def setblocking(self, flag):
+            pass
+
+        def connect(self, addr):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise OSError(110, "ETIMEDOUT")
+
+        def send(self, data):
+            self._sent = True
+            return len(data)
+
+        def recv(self, n):
+            if self._sent:
+                self._sent = False
+                return b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{"ok": true}'
+            return b""
+
+        def close(self):
+            pass
+
+    async def _noop_sleep(_):
+        return None
+
+    fake_socket_mod = SimpleNamespace(
+        AF_INET=sync_client.socket.AF_INET,
+        SOCK_STREAM=sync_client.socket.SOCK_STREAM,
+        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.163", 8000))],
+        socket=FakeSocket,
+    )
+    fake_select_mod = SimpleNamespace(
+        select=lambda r, w, x, t=0: (list(r), list(w), []),
+    )
+    monkeypatch.setattr(sync_client, "socket", fake_socket_mod)
+    monkeypatch.setattr(sync_client, "select", fake_select_mod)
+    monkeypatch.setattr(sync_client.asyncio, "sleep", _noop_sleep)
+
+    client = SyncClient("http://192.168.1.163:8000", device_id="i75w-test")
+    resp = _run_coro(client.send_button("a"))
+
+    assert resp == {"ok": True}
+    assert attempts["count"] == 2
+
+
+def test_sync_client_reuses_keepalive_and_reconnects_on_stale_eof(monkeypatch):
+    from types import SimpleNamespace
+
+    stats = {"connects": 0, "closes": 0}
+    stale_on_third = {"armed": False}
+
+    class KeepAliveFakeSocket:
+        def __init__(self, *args, **kwargs):
+            self._req_count = 0
+            self._pending = b""
+
+        def setblocking(self, flag):
+            pass
+
+        def connect(self, addr):
+            stats["connects"] += 1
+
+        def send(self, data):
+            assert b"Connection: keep-alive" in data
+            self._req_count += 1
+            if stale_on_third["armed"]:
+                stale_on_third["armed"] = False
+                self._pending = b""  # simulate server closing idle socket
+            else:
+                self._pending = b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{"ok": true}'
+            return len(data)
+
+        def recv(self, n):
+            out = self._pending
+            self._pending = b""
+            return out
+
+        def close(self):
+            stats["closes"] += 1
+
+    async def _noop_sleep(_):
+        return None
+
+    fake_socket_mod = SimpleNamespace(
+        AF_INET=sync_client.socket.AF_INET,
+        SOCK_STREAM=sync_client.socket.SOCK_STREAM,
+        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.163", 8000))],
+        socket=KeepAliveFakeSocket,
+    )
+    fake_select_mod = SimpleNamespace(
+        select=lambda r, w, x, t=0: (list(r), list(w), []),
+    )
+    monkeypatch.setattr(sync_client, "socket", fake_socket_mod)
+    monkeypatch.setattr(sync_client, "select", fake_select_mod)
+    monkeypatch.setattr(sync_client.asyncio, "sleep", _noop_sleep)
+
+    client = SyncClient("http://192.168.1.163:8000", device_id="i75w-test")
+    assert _run_coro(client.fetch_now_playing()) == {"ok": True}
+    assert _run_coro(client.send_button("a")) == {"ok": True}
+    assert stats["connects"] == 1  # single persistent socket reused
+
+    # Stale EOF on next request transparently closes and reconnects once
+    stale_on_third["armed"] = True
+    assert _run_coro(client.fetch_now_playing()) == {"ok": True}
+    assert stats["connects"] == 2
+    assert stats["closes"] == 1

@@ -142,6 +142,41 @@ class VisualizerController:
             "message": None,
         }
 
+    @staticmethod
+    def _make_no_music_overlay() -> dict[str, Any]:
+        return {
+            "overlay_type": "no_music",
+            "speaker_name": "",
+            "theme": None,
+            "mode": DisplayMode.VISUALIZER.value,
+            "is_group": False,
+            "index": 0,
+            "total": len(DISPLAY_MODE_CYCLE),
+            "duration_sec": 3.0,
+            "expires_mono": time.monotonic() + 3.0,
+            "message": None,
+        }
+
+    def _ensure_active_speaker_for_visualizer(self) -> bool:
+        """If pinned speaker is idle/missing, switch to the first active speaker.
+
+        Returns True when at least one active speaker is available, False otherwise.
+        """
+        speakers = (
+            self.mock_source.get_speakers()
+            if self.settings.source == SourceMode.MOCK
+            else self.cast_monitor.get_speakers()
+        )
+        active_list = get_active_speakers(
+            speakers, youtube_music_only=self.settings.youtube_music_only
+        )
+        if not active_list:
+            return False
+        active_ids = {sp.id for sp in active_list}
+        if self.settings.selected_speaker_id not in active_ids:
+            self.settings.selected_speaker_id = active_list[0].id
+        return True
+
     def update_settings(self, update: SettingsUpdate) -> AppSettings:
         with self._lock:
             fields = update.model_fields_set
@@ -152,7 +187,15 @@ class VisualizerController:
             if "display_mode" in fields and update.display_mode is not None:
                 mode_changed = update.display_mode != self.settings.display_mode
                 self.settings.display_mode = update.display_mode
-                if mode_changed:
+                no_active_for_vis = False
+                if (
+                    update.display_mode == DisplayMode.VISUALIZER
+                    and "selected_speaker_id" not in fields
+                ):
+                    no_active_for_vis = not self._ensure_active_speaker_for_visualizer()
+                if no_active_for_vis:
+                    self._overlay_data = self._make_no_music_overlay()
+                elif mode_changed:
                     self._overlay_data = self._make_mode_overlay(update.display_mode)
             if "color_theme" in fields and update.color_theme is not None:
                 theme_changed = update.color_theme != self.settings.color_theme
@@ -270,7 +313,15 @@ class VisualizerController:
             except ValueError:
                 next_mode = DISPLAY_MODE_CYCLE[0]
             self.settings.display_mode = next_mode
-            self._overlay_data = self._make_mode_overlay(next_mode)
+            if next_mode == DisplayMode.VISUALIZER:
+                has_active = self._ensure_active_speaker_for_visualizer()
+                self._overlay_data = (
+                    self._make_mode_overlay(next_mode)
+                    if has_active
+                    else self._make_no_music_overlay()
+                )
+            else:
+                self._overlay_data = self._make_mode_overlay(next_mode)
             self.config_store.save(self.settings)
         return self.get_snapshot()
 

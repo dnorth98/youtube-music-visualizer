@@ -228,6 +228,8 @@ class Matrix32Canvas:
 
     def __init__(self, fill=(0, 0, 0)):
         self.buf = bytearray(FRAME_BYTE_LEN)
+        self._row_buf = bytearray(MATRIX_WIDTH * 3)
+        self._row_mv = memoryview(self._row_buf)
         if fill != (0, 0, 0):
             self.clear(fill)
 
@@ -270,11 +272,17 @@ class Matrix32Canvas:
             r = _clamp8(rgb[0])
             g = _clamp8(rgb[1])
             b = _clamp8(rgb[2])
-            row_bytes = bytes((r, g, b)) * (x1 - x0)
+            row_buf = self._row_buf
+            span = (x1 - x0) * 3
+            for i in range(0, span, 3):
+                row_buf[i] = r
+                row_buf[i + 1] = g
+                row_buf[i + 2] = b
+            slice_mv = self._row_mv[:span]
             buf = self.buf
             for py in range(y0, y1):
                 start = (py * MATRIX_WIDTH + x0) * 3
-                buf[start : start + len(row_bytes)] = row_bytes
+                buf[start : start + span] = slice_mv
             return
         for py in range(y0, y1):
             for px in range(x0, x1):
@@ -417,7 +425,6 @@ class Interstate75Driver:
         self.graphics = self.i75.display
         self.rotation = rotation % 360
         self._black_pen = self.graphics.create_pen(0, 0, 0)
-        self._pen_cache = {}
 
     def present(self, buf):
         g = self.graphics
@@ -425,13 +432,9 @@ class Interstate75Driver:
         g.clear()
 
         rot = self.rotation
-        pen_cache = self._pen_cache
         create_pen = g.create_pen
         set_pen = g.set_pen
         pixel = g.pixel
-
-        if len(pen_cache) > 512:
-            pen_cache.clear()
 
         last_key = 0
         idx = 0
@@ -447,11 +450,7 @@ class Interstate75Driver:
                         continue
                     if key != last_key:
                         last_key = key
-                        pen = pen_cache.get(key)
-                        if pen is None:
-                            pen = create_pen(r, g_c, b)
-                            pen_cache[key] = pen
-                        set_pen(pen)
+                        set_pen(create_pen(r, g_c, b))
                     pixel(x, y)
         else:
             for y in range(MATRIX_HEIGHT):
@@ -465,11 +464,7 @@ class Interstate75Driver:
                         continue
                     if key != last_key:
                         last_key = key
-                        pen = pen_cache.get(key)
-                        if pen is None:
-                            pen = create_pen(r, g_c, b)
-                            pen_cache[key] = pen
-                        set_pen(pen)
+                        set_pen(create_pen(r, g_c, b))
                     if rot == 90:
                         pixel(31 - y, x)
                     elif rot == 180:
@@ -612,6 +607,10 @@ class MatrixDisplay:
             self._draw_mode_osd(osd, t_sec)
             return
 
+        if kind == "no_music":
+            self._draw_no_music_osd(osd, t_sec)
+            return
+
         line1 = osd.get("line1") or ""
         line2 = osd.get("line2") or ""
         col = tuple(osd.get("color") or (0, 235, 255))
@@ -621,6 +620,52 @@ class MatrixDisplay:
             c.draw_centered_text(line2, 16, (255, 255, 255))
         else:
             c.draw_centered_text(line1, 13, col)
+
+    def _draw_no_music_osd(self, osd, t_sec):
+        c = self.canvas
+        pulse = 0.78 + 0.22 * math.sin(t_sec * 6.0)
+        amber = (_clamp8(255 * pulse), _clamp8(165 * pulse), 32)
+        crimson = (210, 32, 56)
+        self._draw_corner_brackets(amber, crimson)
+
+        total = min(7, max(1, int(osd.get("total") or 3)))
+        active_dot = int(osd.get("index") or 0) % total
+        pips_w = total * 3 - 1
+        start_x = (MATRIX_WIDTH - pips_w) // 2
+        for i in range(total):
+            dot_col = amber if i == active_dot else (44, 52, 72)
+            c.fill_rect(start_x + i * 3, 2, 2, 2, dot_col)
+
+        # Muted YTM badge centered at (15.5, 12.0)
+        cx, cy = 15.5, 12.0
+        for py in range(6, 19):
+            dy = py - cy
+            for px in range(9, 23):
+                dx = px - cx
+                r = math.sqrt(dx * dx + dy * dy)
+                if r <= 6.2:
+                    if 3.7 <= r <= 4.9:
+                        c.set_pixel(px, py, (155, 160, 175))
+                    else:
+                        c.set_pixel(px, py, (130, 18, 34))
+
+        tri_rows = ((14, 15), (14, 16), (14, 17), (14, 16), (14, 15))
+        for offset, (x0, x1) in enumerate(tri_rows):
+            c.fill_rect(x0, 10 + offset, x1 - x0 + 1, 1, (165, 170, 185))
+
+        slash_col = (_clamp8(255 * pulse), _clamp8(170 * pulse), _clamp8(36 * pulse))
+        shadow_col = (18, 8, 12)
+        for step in range(12):
+            sx, sy = 10 + step, 6 + step
+            c.set_pixel(sx - 1, sy, shadow_col)
+            c.set_pixel(sx, sy + 1, shadow_col)
+        for step in range(12):
+            sx, sy = 10 + step, 6 + step
+            c.set_pixel(sx, sy, slash_col)
+            c.set_pixel(sx + 1, sy, slash_col)
+
+        c.draw_centered_text("NO MUSIC", 22, (255, 224, 140))
+        self._draw_countdown_bar(osd.get("remaining_sec", 3.0), osd.get("duration_sec", 3.0), amber)
 
     def _draw_mode_osd(self, osd, t_sec):
         c = self.canvas

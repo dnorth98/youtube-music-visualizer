@@ -224,3 +224,40 @@ def test_speaker_brightness_theme_mode_setup_and_wifi_screens():
     assert len(wifi_0) == FRAME_BYTE_LEN
     assert any(b > 0 for b in wifi_0)
     assert wifi_0 != wifi_1  # animated radar arcs advance over time
+
+    # "no_music" OSD renders muted YTM badge + pulsing slash, "NO MUSIC" label & amber countdown bar
+    nm_a = bytes(
+        disp.render_frame(
+            dict(base, active=False),
+            [0.0] * 16,
+            t_sec=0.0,
+            local_osd={
+                "kind": "no_music",
+                "mode": "VISUALIZER",
+                "index": 0,
+                "total": 3,
+                "remaining_sec": 2.0,
+                "duration_sec": 3.0,
+            },
+        )
+    )
+    nm_b = bytes(
+        disp.render_frame(
+            dict(base, active=False),
+            [0.0] * 16,
+            t_sec=0.25,
+            local_osd={
+                "kind": "no_music",
+                "mode": "VISUALIZER",
+                "index": 0,
+                "total": 3,
+                "remaining_sec": 2.0,
+                "duration_sec": 3.0,
+            },
+        )
+    )
+    assert len(nm_a) == FRAME_BYTE_LEN
+    assert sum(_px(nm_a, 12, 2)) > 0  # first pagination pip lit
+    assert any(b > 0 for b in nm_a[22 * 32 * 3 : 27 * 32 * 3])  # "NO MUSIC" text
+    assert sum(_px(nm_a, 1, 30)) > 0  # countdown bar lit
+    assert nm_a != nm_b  # pulsing slash & brackets animate over time

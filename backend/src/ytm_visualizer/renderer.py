@@ -440,6 +440,38 @@ class MatrixRenderer:
             py = 10 + offset
             c.fill_rect(x0, py, x1 - x0 + 1, 1, (255, 255, 255))
 
+    def _draw_mode_icon_no_music(self, t_sec: float) -> None:
+        """Draw muted YTM badge crossed by a pulsing amber diagonal slash at y=6..19."""
+        c = self.canvas
+        cx, cy = 15.5, 12.0
+        for py in range(6, 19):
+            dy = py - cy
+            for px in range(9, 23):
+                dx = px - cx
+                r = math.sqrt(dx * dx + dy * dy)
+                if r <= 6.2:
+                    if 3.7 <= r <= 4.9:
+                        c.set_pixel(px, py, (155, 160, 175))
+                    else:
+                        c.set_pixel(px, py, (130, 18, 34))
+
+        tri_rows = ((14, 15), (14, 16), (14, 17), (14, 16), (14, 15))
+        for offset, (x0, x1) in enumerate(tri_rows):
+            py = 10 + offset
+            c.fill_rect(x0, py, x1 - x0 + 1, 1, (165, 170, 185))
+
+        pulse = 0.78 + 0.22 * math.sin(t_sec * 6.0)
+        slash_col = (_clamp8(255 * pulse), _clamp8(170 * pulse), _clamp8(36 * pulse))
+        shadow_col = (18, 8, 12)
+        for step in range(12):
+            sx, sy = 10 + step, 6 + step
+            c.set_pixel(sx - 1, sy, shadow_col)
+            c.set_pixel(sx, sy + 1, shadow_col)
+        for step in range(12):
+            sx, sy = 10 + step, 6 + step
+            c.set_pixel(sx, sy, slash_col)
+            c.set_pixel(sx + 1, sy, slash_col)
+
     def _draw_mode_icon_turntable(self, t_sec: float) -> None:
         """Draw spinning vinyl turntable deck in y=7..18."""
         c = self.canvas
@@ -504,6 +536,25 @@ class MatrixRenderer:
     def _render_overlay(self, overlay: SpeakerOverlay, t_sec: float) -> None:
         c = self.canvas
         overlay_type = getattr(overlay, "overlay_type", "speaker")
+
+        if overlay_type == "no_music":
+            pulse = 0.78 + 0.22 * math.sin(t_sec * 6.0)
+            amber = (_clamp8(255 * pulse), _clamp8(165 * pulse), 32)
+            crimson = (210, 32, 56)
+            self._draw_corner_brackets(amber, crimson)
+
+            total = min(7, max(1, overlay.total or 3))
+            active_dot = (overlay.index if overlay.total else 0) % total
+            pips_w = total * 3 - 1
+            start_x = (MATRIX_WIDTH - pips_w) // 2
+            for i in range(total):
+                dot_col = amber if i == active_dot else (44, 52, 72)
+                c.fill_rect(start_x + i * 3, 2, 2, 2, dot_col)
+
+            self._draw_mode_icon_no_music(t_sec)
+            c.draw_centered_text("NO MUSIC", 22, (255, 224, 140))
+            self._draw_countdown_bar(overlay.remaining_sec, overlay.duration_sec, amber)
+            return
 
         if overlay_type == "mode" and getattr(overlay, "mode", None):
             mode_name = str(overlay.mode).upper()

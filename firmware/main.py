@@ -51,6 +51,7 @@ class MatrixApp:
         self._boot_ms = ticks_ms()
         self._last_mdns_ms = None
         self._fail_streak = 0
+        self._registered = False
         self._bg_tasks = set()
         self._button_inflight = False
         self._local_overlay_until_ms = None
@@ -67,6 +68,8 @@ class MatrixApp:
         return task
 
     async def _enter_setup_portal(self):
+        if self.client is not None:
+            self.client.close()
         self.cfg["force_setup"] = True
         save_config(self.cfg, self.config_path)
         self.cfg = await run_captive_portal(
@@ -84,6 +87,7 @@ class MatrixApp:
                 await self._enter_setup_portal()
 
             start_ms = ticks_ms()
+            gc.collect()
 
             def _wifi_status(attempt, total):
                 t_sec = ticks_diff(ticks_ms(), start_ms) / 1000.0
@@ -128,18 +132,14 @@ class MatrixApp:
             return
 
         try:
+            print("Wi-Fi connected:", self.ip_addr, "Backend:", url)
+            self._registered = False
             self.client = SyncClient(
                 backend_url=url,
                 device_id=self.device_id,
                 device_name=self.cfg.get("device_name", "YTM Matrix"),
                 firmware_version=FIRMWARE_VERSION,
             )
-            reg = await self.client.register(self.ip_addr)
-            if reg is not None:
-                self.state.apply_registration(reg)
-            initial_np = await self.client.fetch_now_playing()
-            if initial_np is not None:
-                self.state.apply_now_playing(initial_np, now_ms=ticks_ms())
         except ValueError:
             self.client = None
 
@@ -186,6 +186,11 @@ class MatrixApp:
                 self.local_osd = None
                 self.speaker_overlay = overlay
                 self._local_overlay_until_ms = overlay.get("expires_ms")
+            elif action == "b" and overlay is not None:
+                if self.local_osd is None or self.local_osd.get("kind") != overlay.get("kind"):
+                    self.speaker_overlay = None
+                    self.local_osd = overlay
+                    self._local_overlay_until_ms = overlay.get("expires_ms")
         finally:
             self._button_inflight = False
 
@@ -226,16 +231,32 @@ class MatrixApp:
             self.state.display_mode = next_mode
             self.state.mark_local_override("display_mode", 2500, now_ms)
             self.speaker_overlay = None
-            self.local_osd = {
-                "kind": "mode",
-                "mode": next_mode,
-                "index": next_idx,
-                "total": 3,
-                "duration_sec": 2.5,
-                "remaining_sec": 2.5,
-                "expires_ms": now_ms + 2500,
-            }
-            self._local_overlay_until_ms = now_ms + 2500
+            if (
+                next_mode == "VISUALIZER"
+                and self.state.active_speaker_count == 0
+                and not self.state.active
+            ):
+                self.local_osd = {
+                    "kind": "no_music",
+                    "mode": "VISUALIZER",
+                    "index": next_idx,
+                    "total": 3,
+                    "duration_sec": 3.0,
+                    "remaining_sec": 3.0,
+                    "expires_ms": now_ms + 3000,
+                }
+                self._local_overlay_until_ms = now_ms + 3000
+            else:
+                self.local_osd = {
+                    "kind": "mode",
+                    "mode": next_mode,
+                    "index": next_idx,
+                    "total": 3,
+                    "duration_sec": 2.5,
+                    "remaining_sec": 2.5,
+                    "expires_ms": now_ms + 2500,
+                }
+                self._local_overlay_until_ms = now_ms + 2500
             self._spawn(self._send_button_async("b"))
         elif ev == "b_long":
             next_theme = next_color_theme(self.state.color_theme)
@@ -272,6 +293,7 @@ class MatrixApp:
 
     async def _render_loop(self):
         last_ms = ticks_ms()
+        frame_count = 0
         while not self.setup_requested:
             now_ms = ticks_ms()
             dt = max(0.005, min(0.15, ticks_diff(now_ms, last_ms) / 1000.0))
@@ -305,6 +327,10 @@ class MatrixApp:
                 local_osd=self.local_osd,
                 brightness=self.state.brightness,
             )
+            frame_count += 1
+            if frame_count >= 120:
+                frame_count = 0
+                gc.collect()
             frame_elapsed_ms = ticks_diff(ticks_ms(), now_ms)
             sleep_ms = max(5, 33 - frame_elapsed_ms)
             await asyncio.sleep(sleep_ms / 1000.0)
@@ -343,7 +369,12 @@ class MatrixApp:
                 await asyncio.sleep(0.05)
                 continue
 
-            need_art = False
+            if not self._registered:
+                reg = await self.client.register(self.ip_addr)
+                if reg is not None:
+                    self._registered = True
+                    self.state.apply_registration(reg)
+
             gc.collect()
             payload = await self.client.fetch_now_playing()
             if payload is not None:
@@ -371,18 +402,39 @@ class MatrixApp:
                 if self._fail_streak >= 10:
                     self.state.online = False
                     self.state.active = False
+                if (
+                    self.cfg.get("ssid")
+                    and (
+                        self._fail_streak == 5
+                        or (self._fail_streak > 5 and self._fail_streak % 15 == 0)
+                    )
+                ):
+                    if self.client is not None:
+                        self.client.close()
+                    new_ip = await connect_wifi(
+                        self.cfg.get("ssid", ""),
+                        self.cfg.get("password", ""),
+                        max_retries=1,
+                        timeout_sec=8,
+                    )
+                    if new_ip:
+                        self.ip_addr = new_ip
+                        reg = await self.client.register(self.ip_addr)
+                        if reg is not None:
+                            self.state.apply_registration(reg)
 
             poll_count += 1
             if poll_count % 20 == 0:
                 gc.collect()
 
-            await asyncio.sleep(POLL_INTERVAL_SEC)
+            await asyncio.sleep(4.0 if self._fail_streak >= 3 else POLL_INTERVAL_SEC)
 
     async def run(self):
         if self.buttons.both_held_raw():
             self.cfg["force_setup"] = True
 
         while True:
+            gc.collect()
             await self._ensure_wifi_and_backend()
             self.setup_requested = False
 
@@ -394,15 +446,27 @@ class MatrixApp:
                     break
                 await asyncio.sleep(0.1)
 
-            for task in (render_task, sync_task):
+            for task in (render_task, sync_task) + tuple(self._bg_tasks):
                 task.cancel()
                 try:
                     await task
-                except Exception:
-                    pass
+                except (Exception, asyncio.CancelledError) as exc:
+                    if not isinstance(exc, asyncio.CancelledError):
+                        print("Task err:", exc)
 
             if self.setup_requested:
+                self.display.render_status_screen(
+                    "SETUP",
+                    "AP MODE",
+                    color=(255, 180, 40),
+                    t_sec=0.0,
+                    brightness=self.state.brightness,
+                )
+                gc.collect()
                 await self._enter_setup_portal()
+            else:
+                gc.collect()
+                await asyncio.sleep(0.5)
 
 
 async def main():

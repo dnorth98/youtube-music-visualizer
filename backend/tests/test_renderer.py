@@ -377,3 +377,26 @@ def test_mode_switch_icon_overlays_and_theme_overlay():
             idle_np, None, zeros, zeros, DisplayMode.VISUALIZER, theme, PixelArtScene.AUTO, theme_osd, t_sec=0.5
         )
         assert any(b > 0 for b in t_frame[19 * 32 * 3 : 23 * 32 * 3])
+
+    # "no_music" OSD renders muted YTM badge + pulsing slash, "NO MUSIC" text, pips & countdown
+    no_music_osd = SpeakerOverlay(
+        active=True,
+        overlay_type="no_music",
+        mode=DisplayMode.VISUALIZER.value,
+        index=0,
+        total=3,
+        remaining_sec=2.0,
+        duration_sec=3.0,
+    )
+    nm_a = renderer.render(
+        idle_np, None, zeros, zeros, DisplayMode.VISUALIZER, ColorTheme.RAINBOW, PixelArtScene.AUTO, no_music_osd, t_sec=0.0
+    )
+    nm_b = renderer.render(
+        idle_np, None, zeros, zeros, DisplayMode.VISUALIZER, ColorTheme.RAINBOW, PixelArtScene.AUTO, no_music_osd, t_sec=0.25
+    )
+    assert len(nm_a) == FRAME_BYTE_LEN
+    assert any(b > 0 for b in nm_a[2 * 32 * 3 : 3 * 32 * 3])
+    assert any(b > 0 for b in nm_a[6 * 32 * 3 : 19 * 32 * 3])
+    assert any(b > 0 for b in nm_a[22 * 32 * 3 : 27 * 32 * 3])
+    assert any(b > 0 for b in nm_a[30 * 32 * 3 : 31 * 32 * 3])
+    assert nm_a != nm_b

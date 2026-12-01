@@ -185,6 +185,34 @@ def test_hardware_buttons_a_and_b():
         assert seen_ids[3] == seen_ids[0]
 
 
+def test_switching_to_visualizer_from_idle_speaker_selects_first_active_speaker():
+    with _make_test_client() as client:
+        # Pin idle bedroom speaker while in PIXEL_ART
+        client.post(
+            "/api/settings",
+            json={"display_mode": "PIXEL_ART", "selected_speaker_id": "mock-nest-bedroom"},
+        )
+        # Switching to VISUALIZER via web app auto-selects an active speaker
+        vis_resp = client.post("/api/settings", json={"display_mode": "VISUALIZER"})
+        assert vis_resp.status_code == 200
+        snap = vis_resp.json()
+        assert snap["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
+        assert snap["settings"]["selected_speaker_id"] != "mock-nest-bedroom"
+        assert snap["now_playing"]["active"] is True
+
+        # Pin idle bedroom speaker again in PIXEL_ART, then press Button B -> VISUALIZER
+        client.post(
+            "/api/settings",
+            json={"display_mode": "PIXEL_ART", "selected_speaker_id": "mock-nest-bedroom"},
+        )
+        btn_resp = client.post("/api/hardware/button/b")
+        assert btn_resp.status_code == 200
+        btn_snap = btn_resp.json()
+        assert btn_snap["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
+        assert btn_snap["settings"]["selected_speaker_id"] != "mock-nest-bedroom"
+        assert btn_snap["now_playing"]["active"] is True
+
+
 def test_hardware_long_presses_and_device_registration():
     with _make_test_client() as client:
         # Button A long-press cycles brightness 1.0 -> 0.65 -> 0.35 -> 0.15 -> 1.0
@@ -312,3 +340,46 @@ def test_settings_persist_across_restarts_with_config_file(tmp_path):
         cfg_data = cfg_resp.json()
         assert cfg_data["config_path"] == str(cfg_path)
         assert cfg_data["settings"]["color_theme"] == ColorTheme.FIRE.value
+
+
+def test_selecting_visualizer_with_no_active_speakers_emits_no_music_overlay(monkeypatch):
+    app = create_app(
+        initial_source=SourceMode.MOCK,
+        youtube_music_only=True,
+        enable_cast=False,
+        config_path=None,
+    )
+    monkeypatch.setattr(app.state.controller.mock_source, "get_speakers", lambda: [])
+
+    with TestClient(app) as client:
+        client.post("/api/settings", json={"display_mode": "PIXEL_ART"})
+
+        # Web UI / POST /api/settings switching to VISUALIZER with 0 active speakers
+        r1 = client.post("/api/settings", json={"display_mode": "VISUALIZER"})
+        assert r1.status_code == 200
+        s1 = r1.json()
+        assert s1["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
+        assert s1["overlay"]["overlay_type"] == "no_music"
+        assert s1["overlay"]["duration_sec"] == 3.0
+
+        np_resp = client.get("/api/device/now-playing")
+        assert np_resp.status_code == 200
+        np_data = np_resp.json()
+        assert np_data["active"] is False
+        assert np_data["overlay"]["overlay_type"] == "no_music"
+        assert np_data["overlay"]["duration_sec"] == 3.0
+
+        # Re-selecting VISUALIZER while already on VISUALIZER still triggers NO MUSIC
+        app.state.controller._overlay_data = None
+        r2 = client.post("/api/settings", json={"display_mode": "VISUALIZER"})
+        assert r2.status_code == 200
+        assert r2.json()["overlay"]["overlay_type"] == "no_music"
+
+        # Hardware Button B cycling PIXEL_ART -> VISUALIZER emits no_music overlay
+        client.post("/api/settings", json={"display_mode": "PIXEL_ART"})
+        b_resp = client.post("/api/hardware/button/b")
+        assert b_resp.status_code == 200
+        b_snap = b_resp.json()
+        assert b_snap["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
+        assert b_snap["overlay"]["overlay_type"] == "no_music"
+        assert b_snap["overlay"]["duration_sec"] == 3.0

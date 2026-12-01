@@ -1,6 +1,7 @@
 """Flash config persistence, Soft-AP captive setup portal, and mDNS discovery."""
 
 import asyncio
+import gc
 import json
 import os
 import socket
@@ -38,6 +39,16 @@ def default_config():
     }
 
 
+def normalize_backend_url(raw):
+    """Strip trailing slashes and auto-prepend `http://` when omitted."""
+    cleaned = str(raw or "").strip().rstrip("/")
+    if not cleaned:
+        return ""
+    if not cleaned.startswith("http://") and not cleaned.startswith("https://"):
+        cleaned = "http://" + cleaned
+    return cleaned
+
+
 def load_config(path=DEFAULT_CONFIG_PATH):
     """Load JSON config from flash, returning defaults on missing or invalid data."""
     cfg = default_config()
@@ -66,7 +77,7 @@ def load_config(path=DEFAULT_CONFIG_PATH):
 
     cfg["ssid"] = str(cfg.get("ssid") or "")
     cfg["password"] = str(cfg.get("password") or "")
-    cfg["backend_url"] = str(cfg.get("backend_url") or "").strip().rstrip("/")
+    cfg["backend_url"] = normalize_backend_url(cfg.get("backend_url") or "")
     cfg["device_name"] = str(cfg.get("device_name") or "YTM Matrix")
     cfg["force_setup"] = bool(cfg.get("force_setup", False))
     return cfg
@@ -300,7 +311,7 @@ def render_setup_html(ap_ssid, config, networks=None, message=""):
 def handle_setup_post(form, cfg, ap_ssid, networks=None, config_path=DEFAULT_CONFIG_PATH):
     """Validate and persist `/save` form submission, returning `(ok, status, html, new_cfg)`."""
     ssid = (form.get("ssid") or "").strip()
-    backend_url = (form.get("backend_url") or "").strip().rstrip("/")
+    backend_url = normalize_backend_url(form.get("backend_url") or "")
     device_name = (form.get("device_name") or cfg.get("device_name") or "YTM Matrix").strip() or "YTM Matrix"
     try:
         rot = int(form.get("rotation") if form.get("rotation") not in (None, "") else cfg.get("rotation", 0)) % 360
@@ -601,11 +612,28 @@ async def connect_wifi(ssid, password, max_retries=3, timeout_sec=12, on_status=
         return None
     import network
 
-    sta = network.WLAN(network.STA_IF)
-    sta.active(True)
     try:
         ap = network.WLAN(network.AP_IF)
-        ap.active(False)
+        if ap.active():
+            ap.active(False)
+    except Exception:
+        pass
+
+    sta = network.WLAN(network.STA_IF)
+    try:
+        if sta.active():
+            if sta.isconnected():
+                sta.disconnect()
+            sta.active(False)
+            await asyncio.sleep(0.2)
+    except Exception:
+        pass
+
+    sta.active(True)
+    # Disable CYW43439 aggressive Wi-Fi power-saving to avoid silent ETIMEDOUT drops
+    try:
+        pm_none = getattr(network.WLAN, "PM_NONE", 0xA11140)
+        sta.config(pm=pm_none)
     except Exception:
         pass
 
@@ -623,7 +651,10 @@ async def connect_wifi(ssid, password, max_retries=3, timeout_sec=12, on_status=
         start = _ticks_ms()
         while _ticks_diff(_ticks_ms(), start) < deadline_ms:
             if sta.isconnected():
-                return sta.ifconfig()[0]
+                ip = sta.ifconfig()[0]
+                if ip and ip != "0.0.0.0":
+                    await asyncio.sleep(0.25)
+                    return ip
             if on_status is not None:
                 on_status(attempt, max_retries)
             await asyncio.sleep(0.2)
@@ -664,9 +695,16 @@ async def run_captive_portal(display, config_path=DEFAULT_CONFIG_PATH, buttons=N
 
     sta = network.WLAN(network.STA_IF)
     try:
+        if sta.isconnected():
+            sta.disconnect()
+    except Exception:
+        pass
+    try:
         sta.active(False)
     except Exception:
         pass
+    await asyncio.sleep(0.25)
+    gc.collect()
 
     ap = network.WLAN(network.AP_IF)
     ap.config(essid=ap_ssid, password="ytmsetup")
@@ -804,7 +842,7 @@ async def run_captive_portal(display, config_path=DEFAULT_CONFIG_PATH, buttons=N
         for t in (disp_task, dns_task):
             try:
                 await t
-            except Exception:
+            except (Exception, asyncio.CancelledError):
                 pass
         try:
             ap.active(False)
