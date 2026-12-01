@@ -148,7 +148,7 @@ _QBLOCK_SPRITE = [
 
 def _render_mario(canvas: PixelCanvas, t_sec: float) -> None:
     # Classic bright 8-bit sky
-    canvas.fill_rect(0, 0, 32, 27, (44, 128, 255))
+    canvas.fill_rect(0, 0, 32, 27, (8, 22, 92))
 
     # Drifting cloud
     cloud_x = int((t_sec * 3.0) % 40) - 8
@@ -199,9 +199,9 @@ def _render_mario(canvas: PixelCanvas, t_sec: float) -> None:
 
     # Mario sprite
     mario_palette = {
-        "R": (255, 28, 28),
-        "B": (28, 92, 245),
-        "Y": (255, 202, 136),
+        "R": (255, 32, 32),
+        "B": (64, 162, 255),
+        "Y": (255, 208, 142),
     }
     if jump_dy > 1:
         _draw_sprite(canvas, _MARIO_JUMP_SPRITE, mario_palette, 6, 13 - jump_dy)
