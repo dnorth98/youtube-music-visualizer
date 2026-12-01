@@ -110,3 +110,9 @@ class ArtworkManager:
 
     def ensure_fetched(self, url: str | None) -> None:
         del url
+
+
+def generate_mock_artwork(seed_text: str = "") -> ArtworkResult:
+    """Return a lightweight placeholder ArtworkResult for mock tracks."""
+    del seed_text
+    return ArtworkResult(rgb32=b"\x00" * (32 * 32 * 3), palette=ColorPalette())
