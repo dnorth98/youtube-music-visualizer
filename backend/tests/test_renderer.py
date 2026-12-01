@@ -294,11 +294,12 @@ def test_visualizer_only_renders_full_height_bars_when_idle():
     row30_slice = frame[30 * 32 * 3 : 31 * 32 * 3]
     assert any(b > 0 for b in row3_slice)
     assert any(b > 0 for b in row30_slice)
-    # No progress bar at row 31
+    # Row 31 carries a subtle dim floor glow
     row31_slice = frame[31 * 32 * 3 : 32 * 32 * 3]
-    assert all(b == 0 for b in row31_slice)
+    assert any(b > 0 for b in row31_slice)
+    assert max(row31_slice) <= 80
 
-    # Silent bands render pure black (does not fall back to 8-bit art)
+    # Silent bands keep rows 0..30 pure black (no 8-bit art fallback) with dim row 31 glow
     quiet = renderer.render(
         idle_np,
         None,
@@ -311,7 +312,10 @@ def test_visualizer_only_renders_full_height_bars_when_idle():
         t_sec=1.0,
         brightness=1.0,
     )
-    assert all(b == 0 for b in quiet)
+    assert all(b == 0 for b in quiet[: 31 * 32 * 3])
+    quiet_row31 = quiet[31 * 32 * 3 : 32 * 32 * 3]
+    assert any(b > 0 for b in quiet_row31)
+    assert max(quiet_row31) <= 80
 
 
 def test_mode_switch_icon_overlays_and_theme_overlay():

@@ -101,13 +101,24 @@ def test_visualizer_only_renders_full_height_bars_even_when_idle():
     assert len(buf) == FRAME_BYTE_LEN
     # Top bar rows reach y=6..10 (higher than VISUALIZER top_y=14)
     assert sum(_px(buf, 0, 8)) > 0
-    # Row 31 stays pure black (no progress bar)
-    assert all(b == 0 for b in buf[31 * 32 * 3 : 32 * 32 * 3])
-    # No pause icon on paused state when bars are 0
+
+    # When silent (even if PAUSED), rows 0..30 stay pure black and row 31 has subtle breathing floor glow
     zero_buf = bytes(
         disp.render_frame(dict(idle_state, state="PAUSED"), bands=[0.0] * 16, peaks=[0.0] * 16, t_sec=1.0)
     )
-    assert all(b == 0 for b in zero_buf)
+    assert all(b == 0 for b in zero_buf[: 31 * 32 * 3])
+    row31 = zero_buf[31 * 32 * 3 :]
+    assert any(b > 0 for b in row31)
+    assert max(row31) <= 80
+
+    # Breathing floor glow animates over time (including RAINBOW theme)
+    rainbow_a = bytes(
+        disp.render_frame(dict(idle_state, color_theme="RAINBOW"), bands=[0.0] * 16, peaks=[0.0] * 16, t_sec=0.0)
+    )
+    rainbow_b = bytes(
+        disp.render_frame(dict(idle_state, color_theme="RAINBOW"), bands=[0.0] * 16, peaks=[0.0] * 16, t_sec=1.2)
+    )
+    assert rainbow_a[31 * 32 * 3 :] != rainbow_b[31 * 32 * 3 :]
 
 
 def test_all_9_pixel_art_scenes_and_auto_cycle():

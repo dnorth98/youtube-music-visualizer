@@ -780,9 +780,11 @@ class MatrixRenderer:
         bands: list[float],
         peaks: list[float],
         color_theme: ColorTheme,
+        t_sec: float = 0.0,
     ) -> None:
-        """Full-screen 16-band spectrum visualizer with no Google Cast track info."""
+        """Full-screen 16-band spectrum visualizer with subtle row 31 idle glow."""
         primary, secondary, accent = self._resolve_palette(now_playing, artwork, color_theme)
+        rainbow = color_theme == ColorTheme.RAINBOW
         self._draw_spectrum_bars(
             bands=bands,
             peaks=peaks,
@@ -791,8 +793,18 @@ class MatrixRenderer:
             primary=primary,
             secondary=secondary,
             accent=accent,
-            rainbow=(color_theme == ColorTheme.RAINBOW),
+            rainbow=rainbow,
         )
+        for i in range(16):
+            wave = 0.14 + 0.08 * (0.5 + 0.5 * math.sin(t_sec * 1.8 + i * 0.4))
+            if rainbow:
+                col = hsv_to_rgb((i / 16.0) * 0.85, 1.0, wave)
+            else:
+                base = _lerp_rgb(secondary, primary, i / 15.0)
+                col = (_clamp8(base[0] * wave), _clamp8(base[1] * wave), _clamp8(base[2] * wave))
+            x0 = i * 2
+            self.canvas.set_pixel(x0, 31, col)
+            self.canvas.set_pixel(x0 + 1, 31, col)
 
     def render(
         self,
@@ -816,7 +828,7 @@ class MatrixRenderer:
             self._render_overlay(overlay, t_sec)
         elif mode == DisplayMode.VISUALIZER_ONLY:
             self._render_visualizer_only_mode(
-                now_playing, artwork, bands, peak_vals, color_theme
+                now_playing, artwork, bands, peak_vals, color_theme, t_sec
             )
         elif mode == DisplayMode.PIXEL_ART or not now_playing.active:
             render_pixel_art(self.canvas, pixel_art_scene, t_sec)

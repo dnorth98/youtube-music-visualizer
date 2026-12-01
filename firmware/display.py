@@ -880,8 +880,9 @@ class MatrixDisplay:
             self._draw_center_pause_icon(21, accent, t_sec)
         self._draw_progress_bar(state, primary, accent)
 
-    def _render_visualizer_only_mode(self, state, bands, peaks, color_theme):
+    def _render_visualizer_only_mode(self, state, bands, peaks, color_theme, t_sec=0.0):
         primary, secondary, accent = self._resolve_palette(state, color_theme)
+        rainbow = color_theme == "RAINBOW"
         self._draw_spectrum_bars(
             bands=bands,
             peaks=peaks,
@@ -890,8 +891,22 @@ class MatrixDisplay:
             primary=primary,
             secondary=secondary,
             accent=accent,
-            rainbow=(color_theme == "RAINBOW"),
+            rainbow=rainbow,
         )
+        for i in range(16):
+            wave = 0.14 + 0.08 * (0.5 + 0.5 * math.sin(t_sec * 1.8 + i * 0.4))
+            if rainbow:
+                col = hsv_to_rgb((i / 16.0) * 0.85, 1.0, wave)
+            else:
+                base = _lerp_rgb(secondary, primary, i / 15.0)
+                col = (
+                    _clamp8(base[0] * wave),
+                    _clamp8(base[1] * wave),
+                    _clamp8(base[2] * wave),
+                )
+            x0 = i * 2
+            self.canvas.set_pixel(x0, 31, col)
+            self.canvas.set_pixel(x0 + 1, 31, col)
 
     def render_frame(
         self,
@@ -918,7 +933,7 @@ class MatrixDisplay:
             color_theme = (state.get("color_theme") or "RAINBOW").upper()
             peak_vals = peaks if peaks is not None else bands
             if mode == "VISUALIZER_ONLY":
-                self._render_visualizer_only_mode(state, bands, peak_vals, color_theme)
+                self._render_visualizer_only_mode(state, bands, peak_vals, color_theme, t_sec)
             elif mode == "PIXEL_ART" or not active:
                 scene = state.get("pixel_art_scene") or "AUTO"
                 pixel_art.render_pixel_art(self.canvas, scene, t_sec)
