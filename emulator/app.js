@@ -613,3 +613,132 @@
         const now = performance.now();
         if (now - lastFpsStamp >= 1000) {
           const fps = Math.round((frameCounter * 1000) / (now - lastFpsStamp));
+          fpsPill.textContent = `${fps} FPS`;
+          frameCounter = 0;
+          lastFpsStamp = now;
+        }
+      } else if (msg.type === "state") {
+        applySnapshot(msg.snapshot);
+      }
+    };
+
+    ws.onclose = () => {
+      wsPill.textContent = "Reconnecting…";
+      wsPill.className = "pill pill-warn";
+      setTimeout(connectWS, 1500);
+    };
+  }
+
+  // Event listeners
+  previewToggleBtn.addEventListener("click", () => {
+    previewVisible = !previewVisible;
+    applyPreviewVisibility();
+  });
+
+  settingsOpenBtn.addEventListener("click", () => setSettingsOpen(true));
+  settingsCloseBtn.addEventListener("click", () => setSettingsOpen(false));
+  settingsBackdrop.addEventListener("click", () => setSettingsOpen(false));
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
+  });
+
+  document.getElementById("btn-hw-a").addEventListener("click", () => {
+    postJSON("/api/hardware/button/a");
+  });
+  document.getElementById("btn-hw-b").addEventListener("click", () => {
+    postJSON("/api/hardware/button/b");
+  });
+
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && settingsOpen) {
+      setSettingsOpen(false);
+      return;
+    }
+    const tag = (ev.target && ev.target.tagName) || "";
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (ev.key === "a" || ev.key === "A") {
+      postJSON("/api/hardware/button/a");
+    } else if (ev.key === "b" || ev.key === "B") {
+      postJSON("/api/hardware/button/b");
+    }
+  });
+
+  document.querySelectorAll("#source-buttons .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => updateSettings({ source: btn.dataset.source }));
+  });
+
+  document.querySelectorAll("#mode-buttons .seg-btn, #quick-mode-buttons .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => updateSettings({ display_mode: btn.dataset.mode }));
+  });
+
+  document.querySelectorAll("#theme-buttons .theme-chip").forEach((btn) => {
+    btn.addEventListener("click", () => updateSettings({ color_theme: btn.dataset.theme }));
+  });
+
+  document.querySelectorAll("#text-style-buttons .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () =>
+      updateSettings({ text_style: btn.dataset.textStyle })
+    );
+  });
+
+  autoArtBtn.addEventListener("click", () => {
+    updateSettings({ pixel_art_scene: "AUTO" });
+  });
+
+  document.getElementById("btn-next-art").addEventListener("click", () => {
+    postJSON("/api/pixel-art/next");
+  });
+
+  document.querySelectorAll("#audio-buttons .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const mode = btn.dataset.audio;
+      await updateSettings({ audio_mode: mode });
+      if (mode === "MIC") {
+        startBrowserMic();
+      } else {
+        stopBrowserMic();
+      }
+    });
+  });
+
+  ytmOnlyCheckbox.addEventListener("change", () => {
+    updateSettings({ youtube_music_only: ytmOnlyCheckbox.checked });
+  });
+
+  brightnessSlider.addEventListener("input", () => {
+    brightnessValue.textContent = `${brightnessSlider.value}%`;
+  });
+  brightnessSlider.addEventListener("change", () => {
+    updateSettings({ brightness: Number(brightnessSlider.value) / 100 });
+  });
+
+  micSensitivitySlider.addEventListener("input", () => {
+    micSensitivityValue.textContent = `${(Number(micSensitivitySlider.value) / 100).toFixed(1)}×`;
+  });
+  micSensitivitySlider.addEventListener("change", () => {
+    updateSettings({ mic_sensitivity: Number(micSensitivitySlider.value) / 100 });
+  });
+
+  [ledShapeSelect, glowToggle, gridToggle].forEach((el) => {
+    el.addEventListener("change", () => {
+      if (lastFrameBytes) renderMatrix(lastFrameBytes);
+    });
+  });
+
+  document.getElementById("btn-rescan").addEventListener("click", () => {
+    postJSON("/api/cast/rescan");
+  });
+  document.getElementById("btn-mock-prev").addEventListener("click", () => {
+    postJSON("/api/mock/prev");
+  });
+  document.getElementById("btn-mock-toggle").addEventListener("click", () => {
+    postJSON("/api/mock/toggle");
+  });
+  document.getElementById("btn-mock-next").addEventListener("click", () => {
+    postJSON("/api/mock/next");
+  });
+
+  loadArtGallery();
+  connectWS();
+})();
