@@ -785,11 +785,9 @@ class MatrixDisplay:
                 color_theme = (state.get("color_theme") or "RAINBOW").upper()
                 text_style = (state.get("text_style") or "STATIC").upper()
                 peak_vals = peaks if peaks is not None else bands
-
-                else:
-                    self._render_visualizer_mode(
-                        state, bands, peak_vals, color_theme, text_style, t_sec
-                    )
+                self._render_visualizer_mode(
+                    state, bands, peak_vals, color_theme, text_style, t_sec
+                )
 
         buf = self.canvas.apply_brightness(brt)
         if self.driver is not None:

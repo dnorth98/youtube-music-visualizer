@@ -192,13 +192,6 @@ class DeviceState:
         if isinstance(pal, list) and len(pal) >= 3:
             self.palette = pal[:3]
 
-        if art_b64:
-            try:
-                raw = binascii.a2b_base64(art_b64)
-                if len(raw) == FRAME_BYTE_LEN:
-            except Exception:
-                pass
-
         ov = payload.get("overlay")
         if isinstance(ov, dict) and ov.get("active"):
             dur = float(ov.get("duration_sec") or 3.0)

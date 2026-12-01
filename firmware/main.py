@@ -137,7 +137,7 @@ class MatrixApp:
             reg = await self.client.register(self.ip_addr)
             if reg is not None:
                 self.state.apply_registration(reg)
-            initial_np = await self.client.fetch_now_playing(include_art=False)
+            initial_np = await self.client.fetch_now_playing()
             if initial_np is not None:
                 self.state.apply_now_playing(initial_np, now_ms=ticks_ms())
         except ValueError:
@@ -334,13 +334,9 @@ class MatrixApp:
                 await asyncio.sleep(0.05)
                 continue
 
-            need_art = (
-                and (
-                    self.state.artwork_rgb32 is None
-                    or self.state.artwork_key != self.state.track_signature()
-                )
-            )
-            payload = await self.client.fetch_now_playing(include_art=False)
+            need_art = False
+            gc.collect()
+            payload = await self.client.fetch_now_playing()
             if payload is not None:
                 self._fail_streak = 0
                 prev_sig = self.state.track_signature()
@@ -357,13 +353,7 @@ class MatrixApp:
                     elif self.state.remote_overlay is not None and not local_active:
                         self.local_osd = None
                         self.speaker_overlay = self.state.remote_overlay
-                if (
-                    and not need_art
-                    and self.state.track_signature() != prev_sig
-                ):
-                    art_payload = await self.client.fetch_now_playing(include_art=False)
-                    if art_payload is not None:
-                        self.state.apply_now_playing(art_payload, now_ms=ticks_ms())
+
             else:
                 self._fail_streak += 1
                 if self._fail_streak >= 10:
