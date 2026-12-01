@@ -603,12 +603,6 @@ class MatrixRenderer:
         self, now_playing: NowPlaying, artwork: object | None, color_theme: ColorTheme
     ) -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
         art_pal = getattr(artwork, "palette", None)
-        if color_theme == ColorTheme.ARTWORK and art_pal is not None:
-            return (
-                art_pal.primary.as_tuple(),
-                art_pal.secondary.as_tuple(),
-                art_pal.accent.as_tuple(),
-            )
         if color_theme == ColorTheme.RAINBOW and now_playing.palette is not None:
             return (
                 now_playing.palette.primary.as_tuple(),
@@ -656,68 +650,6 @@ class MatrixRenderer:
             self._draw_center_pause_icon(21, accent, t_sec)
         self._draw_progress_bar(now_playing, primary, accent)
 
-    def _render_spectrum_mode(
-        self,
-        now_playing: NowPlaying,
-        artwork: object | None,
-        bands: list[float],
-        peaks: list[float],
-        color_theme: ColorTheme,
-        text_style: TextStyle,
-        t_sec: float,
-    ) -> None:
-        primary, secondary, accent = self._resolve_palette(now_playing, artwork, color_theme)
-        title = now_playing.title or ""
-        artist = now_playing.artist or ""
-
-        if text_style == TextStyle.SCROLL:
-            parts = [p for p in (title, artist) if p]
-            banner = " - ".join(parts) if parts else "YOUTUBE MUSIC"
-            self.canvas.draw_marquee_text(banner, 1, (255, 255, 255), t_sec, speed_px_per_sec=12.5)
-        else:
-            chunks: list[tuple[str, tuple[int, int, int]]] = []
-            for line in wrap_text_3x5(title or "MUSIC", max_chars=8, max_lines=3):
-                chunks.append((line, (255, 255, 255)))
-            for line in wrap_text_3x5(artist, max_chars=8, max_lines=2):
-                chunks.append((line, accent))
-            if not chunks:
-                chunks = [("MUSIC", (255, 255, 255))]
-            slot = 2.2
-            idx = int(t_sec // slot) % len(chunks)
-            local_t = t_sec % slot
-            alpha = self._static_fade_alpha(local_t, slot, fade=0.2)
-            self.canvas.draw_centered_text(chunks[idx][0], 1, chunks[idx][1], alpha=alpha)
-
-        self._draw_spectrum_bars(
-            bands=bands,
-            peaks=peaks,
-            top_y=8,
-            bottom_y=29,
-            primary=primary,
-            secondary=secondary,
-            accent=accent,
-            rainbow=(color_theme == ColorTheme.RAINBOW),
-        )
-        if now_playing.player_state == PlayerState.PAUSED:
-            self._draw_center_pause_icon(18, accent, t_sec)
-        self._draw_progress_bar(now_playing, primary, accent)
-
-    def _render_artwork_mode(
-        self, now_playing: NowPlaying, artwork: object | None, color_theme: ColorTheme
-    ) -> None:
-        primary, secondary, accent = self._resolve_palette(now_playing, artwork, color_theme)
-        art_bytes = getattr(artwork, "rgb32", None)
-        if art_bytes:
-            self.canvas.blit_rgb(art_bytes, 32, 32, 0, 0, scale=0.95)
-        else:
-            for y in range(MATRIX_HEIGHT):
-                c = _lerp_rgb(primary, secondary, y / 31.0)
-                self.canvas.fill_rect(0, y, MATRIX_WIDTH, 1, c)
-        self.canvas.fill_rect(0, 30, MATRIX_WIDTH, 1, (0, 0, 0), alpha=0.7)
-        if now_playing.player_state == PlayerState.PAUSED:
-            self._draw_pause_badge()
-        self._draw_progress_bar(now_playing, primary, accent)
-
     def render(
         self,
         now_playing: NowPlaying,
@@ -740,12 +672,7 @@ class MatrixRenderer:
             self._render_overlay(overlay, t_sec)
         elif mode == DisplayMode.PIXEL_ART or not now_playing.active:
             render_pixel_art(self.canvas, pixel_art_scene, t_sec)
-        elif mode == DisplayMode.ARTWORK:
-            self._render_artwork_mode(now_playing, artwork, color_theme)
-        elif mode == DisplayMode.SPECTRUM:
-            self._render_spectrum_mode(
-                now_playing, artwork, bands, peak_vals, color_theme, text_style, t_sec
-            )
+
         else:
             self._render_visualizer_mode(
                 now_playing, artwork, bands, peak_vals, color_theme, text_style, t_sec

@@ -18,7 +18,6 @@ COLOR_THEME_ORDER = (
     "FIRE",
     "OCEAN",
     "YTM_RED",
-    "ARTWORK",
 )
 
 THEME_PALETTES = {
@@ -139,14 +138,6 @@ def hsv_to_rgb(h, s, v):
 def get_theme_palette(theme, artwork_palette=None):
     """Return (primary, secondary, accent) RGB tuples for a ColorTheme name."""
     name = (theme or "RAINBOW").strip().upper()
-    if name == "ARTWORK":
-        if artwork_palette and len(artwork_palette) >= 3:
-            return (
-                tuple(artwork_palette[0]),
-                tuple(artwork_palette[1]),
-                tuple(artwork_palette[2]),
-            )
-        return THEME_PALETTES["YTM_RED"]
     return THEME_PALETTES.get(name, THEME_PALETTES["RAINBOW"])
 
 
@@ -732,12 +723,6 @@ class MatrixDisplay:
 
     def _resolve_palette(self, state, color_theme):
         raw_pal = state.get("palette")
-        if color_theme == "ARTWORK" and raw_pal and len(raw_pal) >= 3:
-            return (
-                tuple(raw_pal[0]),
-                tuple(raw_pal[1]),
-                tuple(raw_pal[2]),
-            )
         if color_theme == "RAINBOW" and raw_pal and len(raw_pal) >= 3:
             return (
                 tuple(raw_pal[0]),
@@ -771,57 +756,6 @@ class MatrixDisplay:
             self._draw_center_pause_icon(21, accent, t_sec)
         self._draw_progress_bar(state, primary, accent)
 
-    def _render_spectrum_mode(self, state, bands, peaks, color_theme, text_style, t_sec):
-        primary, secondary, accent = self._resolve_palette(state, color_theme)
-        title = state.get("title") or ""
-        artist = state.get("artist") or ""
-
-        if text_style == "SCROLL":
-            parts = [p for p in (title, artist) if p]
-            banner = " - ".join(parts) if parts else "YOUTUBE MUSIC"
-            self.canvas.draw_marquee_text(banner, 1, (255, 255, 255), t_sec, speed_px_per_sec=12.5)
-        else:
-            chunks = []
-            for line in wrap_text_3x5(title or "MUSIC", max_chars=8, max_lines=3):
-                chunks.append((line, (255, 255, 255)))
-            for line in wrap_text_3x5(artist, max_chars=8, max_lines=2):
-                chunks.append((line, accent))
-            if not chunks:
-                chunks = [("MUSIC", (255, 255, 255))]
-            slot = 2.2
-            idx = int(t_sec // slot) % len(chunks)
-            local_t = t_sec % slot
-            alpha = self._static_fade_alpha(local_t, slot, fade=0.2)
-            self.canvas.draw_centered_text(chunks[idx][0], 1, chunks[idx][1], alpha=alpha)
-
-        self._draw_spectrum_bars(
-            bands=bands,
-            peaks=peaks,
-            top_y=8,
-            bottom_y=29,
-            primary=primary,
-            secondary=secondary,
-            accent=accent,
-            rainbow=(color_theme == "RAINBOW"),
-        )
-        if state.get("state") == "PAUSED":
-            self._draw_center_pause_icon(18, accent, t_sec)
-        self._draw_progress_bar(state, primary, accent)
-
-    def _render_artwork_mode(self, state, color_theme):
-        primary, secondary, accent = self._resolve_palette(state, color_theme)
-        art_bytes = state.get("artwork_rgb32")
-        if art_bytes and len(art_bytes) >= FRAME_BYTE_LEN:
-            self.canvas.blit_rgb(art_bytes, 32, 32, 0, 0, scale=0.95)
-        else:
-            for y in range(MATRIX_HEIGHT):
-                c = _lerp_rgb(primary, secondary, y / 31.0)
-                self.canvas.fill_rect(0, y, MATRIX_WIDTH, 1, c)
-        self.canvas.fill_rect(0, 30, MATRIX_WIDTH, 1, (0, 0, 0), alpha=0.7)
-        if state.get("state") == "PAUSED":
-            self._draw_pause_badge()
-        self._draw_progress_bar(state, primary, accent)
-
     def render_frame(
         self,
         state,
@@ -851,12 +785,7 @@ class MatrixDisplay:
                 color_theme = (state.get("color_theme") or "RAINBOW").upper()
                 text_style = (state.get("text_style") or "STATIC").upper()
                 peak_vals = peaks if peaks is not None else bands
-                if mode == "ARTWORK":
-                    self._render_artwork_mode(state, color_theme)
-                elif mode == "SPECTRUM":
-                    self._render_spectrum_mode(
-                        state, bands, peak_vals, color_theme, text_style, t_sec
-                    )
+
                 else:
                     self._render_visualizer_mode(
                         state, bands, peak_vals, color_theme, text_style, t_sec

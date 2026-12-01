@@ -47,8 +47,6 @@ class PlayerState(str, Enum):
 class DisplayMode(str, Enum):
     VISUALIZER = "VISUALIZER"
     PIXEL_ART = "PIXEL_ART"
-    SPECTRUM = "SPECTRUM"
-    ARTWORK = "ARTWORK"
 
 
 class ColorTheme(str, Enum):
@@ -58,7 +56,6 @@ class ColorTheme(str, Enum):
     FIRE = "FIRE"
     OCEAN = "OCEAN"
     YTM_RED = "YTM_RED"
-    ARTWORK = "ARTWORK"
 
 
 class PixelArtScene(str, Enum):

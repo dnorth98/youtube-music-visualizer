@@ -104,7 +104,6 @@ def parse_http_response(raw_bytes):
 
 
 class DeviceState:
-    """In-memory synchronized playback, settings, and artwork state for the matrix."""
 
     def __init__(self, brightness=0.95):
         self.online = False
@@ -127,8 +126,6 @@ class DeviceState:
 
         self.active_speaker_count = 0
         self.palette = [[255, 45, 95], [0, 235, 255], [255, 230, 80]]
-        self.artwork_rgb32 = None
-        self.artwork_key = None
         self.remote_overlay = None
         self.remote_theme_osd = None
 
@@ -195,18 +192,12 @@ class DeviceState:
         if isinstance(pal, list) and len(pal) >= 3:
             self.palette = pal[:3]
 
-        art_b64 = payload.get("artwork_rgb888_b64")
         if art_b64:
             try:
                 raw = binascii.a2b_base64(art_b64)
                 if len(raw) == FRAME_BYTE_LEN:
-                    self.artwork_rgb32 = raw
-                    self.artwork_key = self.track_signature()
             except Exception:
                 pass
-        elif self.artwork_key is not None and self.artwork_key != self.track_signature():
-            self.artwork_rgb32 = None
-            self.artwork_key = None
 
         ov = payload.get("overlay")
         if isinstance(ov, dict) and ov.get("active"):
@@ -345,7 +336,6 @@ class DeviceState:
             "text_style": self.text_style,
             "brightness": self.brightness,
             "palette": self.palette,
-            "artwork_rgb32": self.artwork_rgb32,
         }
 
 
@@ -393,7 +383,7 @@ class SyncClient:
         try:
             addr = socket.getaddrinfo(self.host, self.port)[0][-1]
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(0.4)
+            sock.settimeout(1.0)
             sock.connect(addr)
             sock.sendall(req_bytes)
 
@@ -433,12 +423,9 @@ class SyncClient:
         }
         return await self._request_json("POST", "/api/devices/register", json_body=payload)
 
-    async def fetch_now_playing(self, include_art=False):
+    async def fetch_now_playing(self):
         """Poll `GET /api/device/now-playing`."""
-        path = "/api/device/now-playing"
-        if include_art:
-            path += "?include_art=true"
-        return await self._request_json("GET", path)
+        return await self._request_json("GET", "/api/device/now-playing")
 
     async def send_button(self, action):
         """Send `POST /api/hardware/button/{action}` (`a`, `b`, `a-long`, `b-long`)."""

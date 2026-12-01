@@ -137,8 +137,7 @@ class MatrixApp:
             reg = await self.client.register(self.ip_addr)
             if reg is not None:
                 self.state.apply_registration(reg)
-            need_art = self.state.display_mode == "ARTWORK"
-            initial_np = await self.client.fetch_now_playing(include_art=need_art)
+            initial_np = await self.client.fetch_now_playing(include_art=False)
             if initial_np is not None:
                 self.state.apply_now_playing(initial_np, now_ms=ticks_ms())
         except ValueError:
@@ -279,7 +278,7 @@ class MatrixApp:
             mode = self.state.display_mode
             want_audio = (
                 self.state.active
-                and mode in ("VISUALIZER", "SPECTRUM")
+                and mode == "VISUALIZER"
                 and self.state.state in ("PLAYING", "BUFFERING")
             )
             if want_audio:
@@ -336,13 +335,12 @@ class MatrixApp:
                 continue
 
             need_art = (
-                self.state.display_mode == "ARTWORK"
                 and (
                     self.state.artwork_rgb32 is None
                     or self.state.artwork_key != self.state.track_signature()
                 )
             )
-            payload = await self.client.fetch_now_playing(include_art=need_art)
+            payload = await self.client.fetch_now_playing(include_art=False)
             if payload is not None:
                 self._fail_streak = 0
                 prev_sig = self.state.track_signature()
@@ -353,20 +351,17 @@ class MatrixApp:
                         self._local_overlay_until_ms is not None
                         and ticks_diff(self._local_overlay_until_ms, now_poll_ms) > 0
                     )
-                    if self.state.remote_theme_osd is not None:
+                    if self.state.remote_theme_osd is not None and not local_active:
                         self.speaker_overlay = None
                         self.local_osd = self.state.remote_theme_osd
-                        self._local_overlay_until_ms = self.state.remote_theme_osd.get("expires_ms")
                     elif self.state.remote_overlay is not None and not local_active:
                         self.local_osd = None
                         self.speaker_overlay = self.state.remote_overlay
-                # If ARTWORK mode is active and track just changed, fetch 32x32 cover immediately
                 if (
-                    self.state.display_mode == "ARTWORK"
                     and not need_art
                     and self.state.track_signature() != prev_sig
                 ):
-                    art_payload = await self.client.fetch_now_playing(include_art=True)
+                    art_payload = await self.client.fetch_now_playing(include_art=False)
                     if art_payload is not None:
                         self.state.apply_now_playing(art_payload, now_ms=ticks_ms())
             else:
