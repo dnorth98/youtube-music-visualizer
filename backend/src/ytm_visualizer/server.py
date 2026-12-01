@@ -140,8 +140,8 @@ class VisualizerController:
                         "is_group": False,
                         "index": 0,
                         "total": 0,
-                        "duration_sec": 2.5,
-                        "expires_mono": time.monotonic() + 2.5,
+                        "duration_sec": 3.5,
+                        "expires_mono": time.monotonic() + 3.5,
                         "message": None,
                     }
             if "pixel_art_scene" in fields and update.pixel_art_scene is not None:
@@ -276,8 +276,8 @@ class VisualizerController:
                 "is_group": False,
                 "index": 0,
                 "total": 0,
-                "duration_sec": 2.5,
-                "expires_mono": time.monotonic() + 2.5,
+                "duration_sec": 3.5,
+                "expires_mono": time.monotonic() + 3.5,
                 "message": None,
             }
             self.config_store.save(self.settings)
