@@ -5,7 +5,33 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .artwork import get_theme_palette, hsv_to_rgb
+from .artwork import get_theme_palette
+
+
+def hsv_to_rgb(h: float, s: float, v: float) -> tuple[int, int, int]:
+    if s <= 0.0:
+        c = _clamp8(v * 255.0)
+        return (c, c, c)
+    h = (h % 1.0) * 6.0
+    i = int(h)
+    f = h - i
+    p = v * (1.0 - s)
+    q = v * (1.0 - s * f)
+    t = v * (1.0 - s * (1.0 - f))
+    i = i % 6
+    if i == 0:
+        r, g, b = v, t, p
+    elif i == 1:
+        r, g, b = q, v, p
+    elif i == 2:
+        r, g, b = p, v, t
+    elif i == 3:
+        r, g, b = p, q, v
+    elif i == 4:
+        r, g, b = t, p, v
+    else:
+        r, g, b = v, p, q
+    return (_clamp8(r * 255.0), _clamp8(g * 255.0), _clamp8(b * 255.0))
 from .models import ColorPalette, ColorTheme, DisplayMode, NowPlaying, PixelArtScene, PlayerState, SpeakerOverlay, TextStyle
 from .pixel_art import render_pixel_art
 
