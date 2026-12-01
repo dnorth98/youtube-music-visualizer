@@ -112,7 +112,7 @@ class ArtworkManager:
         del url
 
 
-def generate_mock_artwork(seed_text: str = "") -> ArtworkResult:
+def generate_mock_artwork(seed: Any = None, **kwargs: Any) -> ArtworkResult:
     """Return a lightweight placeholder ArtworkResult for mock tracks."""
-    del seed_text
+    del seed, kwargs
     return ArtworkResult(rgb32=b"\x00" * (32 * 32 * 3), palette=ColorPalette())
