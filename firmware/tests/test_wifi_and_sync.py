@@ -1,12 +1,13 @@
 """Unit tests for /config.json persistence, captive DNS, mDNS parser, and SyncClient."""
 
-import base64
 import struct
 
 from sync_client import DeviceState, decode_chunked_body, parse_http_response, parse_http_url
 from wifi_provision import (
     build_captive_dns_response,
     build_mdns_ptr_query,
+    default_config,
+    handle_setup_post,
     load_config,
     parse_form_urlencoded,
     parse_mdns_response,
@@ -54,18 +55,76 @@ def test_config_roundtrip_and_corrupt_recovery(tmp_path):
     assert recovered["ssid"] == ""
 
 
-def test_url_form_decoding_and_portal_html():
+def test_url_form_decoding_and_portal_html(tmp_path):
     assert urldecode("My+Home+Wi%2DFi%21") == "My Home Wi-Fi!"
     parsed = parse_form_urlencoded(b"ssid=Nest+Net&password=p%40ss%261&rotation=180")
     assert parsed == {"ssid": "Nest Net", "password": "p@ss&1", "rotation": "180"}
 
-    html = render_setup_html("YTM-Matrix-1A2B", {"ssid": "Net"}, networks=["Net", "Guest"])
-    assert "YTM-Matrix-1A2B" in html
-    assert "Guest" in html
+    # Plain string list compatibility + Option A Matrix Studio UI assertions
+    html = render_setup_html(
+        "YTM-Matrix-1A2B",
+        {"ssid": "Net", "backend_url": "http://192.168.1.163:8000", "rotation": 90},
+        networks=["Net", "Guest"],
+    )
+    assert len(html.encode("utf-8")) < 6144
+    assert "YTM Matrix Setup" in html
+    assert "AP: <b>YTM-Matrix-1A2B</b>" in html
+    assert "Visualizer Server URL" in html
+    assert "name='backend_url' type='text' required" in html
+    assert "http://192.168.1.163:8000" in html
+    assert "pi 5" not in html.lower()
+    assert "mdns" not in html.lower()
+    assert "data-s=\"Guest\"" in html
+    assert "togPw(this)" in html
+    assert "<details><summary>Display Options</summary>" in html
+    assert "name='rotation' type='hidden' value='90'" in html
+    assert "data-r=\"180\"" in html
+
+    # Tuple (ssid, rssi) compatibility
+    tuple_html = render_setup_html("YTM-Matrix-1A2B", {}, networks=[("HomeNet", "-52dBm")])
+    assert "HomeNet" in tuple_html
+    assert "-52dBm" in tuple_html
+
+    # /save validation rejects blank backend_url or blank ssid and saves when both are provided
+    cfg_file = tmp_path / "config.json"
+    base_cfg = default_config()
+    ok, status, err_html, saved = handle_setup_post(
+        {"ssid": "HomeWiFi", "backend_url": ""},
+        base_cfg,
+        "YTM-Matrix-1A2B",
+        config_path=str(cfg_file),
+    )
+    assert ok is False
+    assert status == 400
+    assert saved is None
+    assert "Visualizer Server URL" in err_html
+    assert not cfg_file.exists()
+
+    ok2, status2, _, saved2 = handle_setup_post(
+        {
+            "ssid": "HomeWiFi",
+            "password": "secret",
+            "backend_url": "http://192.168.1.163:8000/",
+            "device_name": "Living Room",
+            "rotation": "270",
+        },
+        base_cfg,
+        "YTM-Matrix-1A2B",
+        config_path=str(cfg_file),
+    )
+    assert ok2 is True
+    assert status2 == 200
+    assert saved2["backend_url"] == "http://192.168.1.163:8000"
+    assert saved2["rotation"] == 270
+    assert load_config(str(cfg_file))["backend_url"] == "http://192.168.1.163:8000"
 
 
 def test_captive_dns_response_points_to_ap_ip():
-    query = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" + _encode_dns_name("captive.apple.com") + b"\x00\x01\x00\x01"
+    query = (
+        b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+        + _encode_dns_name("captive.apple.com")
+        + b"\x00\x01\x00\x01"
+    )
     resp = build_captive_dns_response(query, ip="192.168.4.1")
     assert resp is not None
     assert resp[0:2] == b"\x12\x34"
@@ -76,9 +135,7 @@ def test_mdns_ptr_query_and_compressed_response_parsing():
     q = build_mdns_ptr_query("_ytm-viz._tcp.local.")
     assert b"_ytm-viz" in q
 
-    # Construct an mDNS response containing PTR -> SRV -> A with pointer compression
     svc = "_ytm-viz._tcp.local."
-    inst = "ytm-visualizer-8000._ytm-viz._tcp.local."
     host = "pi5.local."
 
     header = struct.pack(">HHHHHH", 0, 0x8400, 0, 1, 0, 2)
@@ -113,35 +170,101 @@ def test_http_url_and_response_parsing():
     assert body == b'{"active": true}'
 
 
-def test_device_state_updates_interpolation_and_button_overlay():
+def test_device_state_updates_interpolation_and_synced_overlays():
     state = DeviceState()
-    art_raw = bytes([120] * (32 * 32 * 3))
-    state.apply_now_playing(
-        {
-            "active": True,
-            "state": "PLAYING",
-            "title": "Midnight City",
-            "artist": "M83",
-            "album": "Hurry Up",
-            "speaker": "Whole Home",
-            "is_group": True,
-            "position_sec": 30.0,
-            "duration_sec": 100.0,
-            "display_mode": "ARTWORK",
-            "color_theme": "CYBERPUNK",
-            "pixel_art_scene": "GALAGA",
-            "text_style": "SCROLL",
-            "brightness": 0.65,
-            "active_speaker_count": 2,
-            "palette": [[1, 2, 3], [4, 5, 6], [7, 8, 9]],
-            "artwork_rgb888_b64": base64.b64encode(art_raw).decode("ascii"),
-        },
-        now_ms=1000,
-    )
+    base_payload = {
+        "active": True,
+        "state": "PLAYING",
+        "title": "Midnight City",
+        "artist": "M83",
+        "album": "Hurry Up",
+        "speaker": "Whole Home",
+        "is_group": True,
+        "position_sec": 30.0,
+        "duration_sec": 100.0,
+        "display_mode": "VISUALIZER_ONLY",
+        "color_theme": "CYBERPUNK",
+        "pixel_art_scene": "GALAGA",
+        "text_style": "SCROLL",
+        "brightness": 0.65,
+        "active_speaker_count": 2,
+        "palette": [[1, 2, 3], [4, 5, 6], [7, 8, 9]],
+    }
+    state.apply_now_playing(base_payload, now_ms=1000)
     assert state.interpolated_position(now_ms=3500) == 32.5
-    assert state.artwork_rgb32 == art_raw
+    assert state.display_mode == "VISUALIZER_ONLY"
     assert state.brightness == 0.65
+    assert state.remote_overlay is None
+    assert state.remote_theme_osd is None
+    assert state.remote_mode_osd is None
 
+    # Synced theme overlay
+    state.apply_now_playing(
+        dict(
+            base_payload,
+            overlay={
+                "active": True,
+                "overlay_type": "theme",
+                "theme": "FIRE",
+                "duration_sec": 2.5,
+                "remaining_sec": 2.0,
+            },
+        ),
+        now_ms=4000,
+    )
+    assert state.remote_theme_osd is not None
+    assert state.remote_theme_osd["kind"] == "theme"
+    assert state.remote_theme_osd["theme"] == "FIRE"
+    assert state.remote_mode_osd is None
+    assert state.remote_overlay is None
+
+    # Synced mode overlay
+    state.apply_now_playing(
+        dict(
+            base_payload,
+            overlay={
+                "active": True,
+                "overlay_type": "mode",
+                "mode": "VISUALIZER_ONLY",
+                "index": 1,
+                "total": 3,
+                "duration_sec": 2.5,
+                "remaining_sec": 2.2,
+            },
+        ),
+        now_ms=5000,
+    )
+    assert state.remote_mode_osd is not None
+    assert state.remote_mode_osd["kind"] == "mode"
+    assert state.remote_mode_osd["mode"] == "VISUALIZER_ONLY"
+    assert state.remote_mode_osd["index"] == 1
+    assert state.remote_mode_osd["total"] == 3
+    assert state.remote_theme_osd is None
+    assert state.remote_overlay is None
+
+    # Synced speaker overlay
+    state.apply_now_playing(
+        dict(
+            base_payload,
+            overlay={
+                "active": True,
+                "overlay_type": "speaker",
+                "speaker_name": "Living Room",
+                "is_group": False,
+                "index": 0,
+                "total": 2,
+                "duration_sec": 3.0,
+                "remaining_sec": 2.8,
+            },
+        ),
+        now_ms=6000,
+    )
+    assert state.remote_overlay is not None
+    assert state.remote_overlay["speaker_name"] == "Living Room"
+    assert state.remote_mode_osd is None
+    assert state.remote_theme_osd is None
+
+    # Button A snapshot updates state and returns overlay
     overlay = state.apply_button_snapshot(
         "a",
         {
@@ -157,7 +280,7 @@ def test_device_state_updates_interpolation_and_button_overlay():
                 "remaining_sec": 2.9,
             },
         },
-        now_ms=5000,
+        now_ms=7000,
     )
     assert overlay is not None
     assert overlay["speaker_name"] == "Kitchen"

@@ -128,6 +128,7 @@ class DeviceState:
         self.palette = [[255, 45, 95], [0, 235, 255], [255, 230, 80]]
         self.remote_overlay = None
         self.remote_theme_osd = None
+        self.remote_mode_osd = None
 
         self._override_until_ms = {
             "display_mode": None,
@@ -196,8 +197,10 @@ class DeviceState:
         if isinstance(ov, dict) and ov.get("active"):
             dur = float(ov.get("duration_sec") or 3.0)
             rem = float(ov.get("remaining_sec") or dur)
-            if ov.get("overlay_type") == "theme" and ov.get("theme"):
+            ov_type = ov.get("overlay_type")
+            if ov_type == "theme" and ov.get("theme"):
                 self.remote_overlay = None
+                self.remote_mode_osd = None
                 self.remote_theme_osd = {
                     "kind": "theme",
                     "theme": str(ov.get("theme")).upper(),
@@ -206,8 +209,21 @@ class DeviceState:
                     "remaining_sec": rem,
                     "expires_ms": now_ms + int(rem * 1000),
                 }
+            elif ov_type == "mode" and ov.get("mode"):
+                self.remote_overlay = None
+                self.remote_theme_osd = None
+                self.remote_mode_osd = {
+                    "kind": "mode",
+                    "mode": str(ov.get("mode")).upper(),
+                    "index": int(ov.get("index") or 0),
+                    "total": int(ov.get("total") or 3),
+                    "duration_sec": dur,
+                    "remaining_sec": rem,
+                    "expires_ms": now_ms + int(rem * 1000),
+                }
             else:
                 self.remote_theme_osd = None
+                self.remote_mode_osd = None
                 self.remote_overlay = {
                     "active": True,
                     "speaker_name": str(ov.get("speaker_name") or ""),
@@ -222,6 +238,7 @@ class DeviceState:
         else:
             self.remote_overlay = None
             self.remote_theme_osd = None
+            self.remote_mode_osd = None
 
     def apply_registration(self, resp, now_ms=None):
         if not isinstance(resp, dict):

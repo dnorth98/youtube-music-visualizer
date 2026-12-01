@@ -430,22 +430,23 @@
     });
     mockActions.classList.toggle("hidden", settings.source !== "MOCK");
 
-    // Display mode (Quick toggle + Settings 4-up)
+    // Display mode (Quick toggle + Settings 3-up)
     document.querySelectorAll("#mode-buttons .seg-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.mode === settings.display_mode);
     });
     document.querySelectorAll("#quick-mode-buttons .seg-btn").forEach((btn) => {
-      const match =
-        btn.dataset.mode === "PIXEL_ART"
-          ? settings.display_mode === "PIXEL_ART"
-          : settings.display_mode !== "PIXEL_ART";
-      btn.classList.toggle("active", match);
+      btn.classList.toggle("active", btn.dataset.mode === settings.display_mode);
     });
 
-    const modeLabel =
+    const osdText =
       overlay && overlay.active
-        ? `OSD: ${overlay.speaker_name || overlay.message || "SPEAKER"}`
-        : `MODE: ${settings.display_mode}`;
+        ? overlay.overlay_type === "mode"
+          ? `MODE: ${overlay.mode || "MODE"}`
+          : overlay.overlay_type === "theme"
+          ? `THEME: ${overlay.theme || "THEME"}`
+          : overlay.speaker_name || overlay.message || "SPEAKER"
+        : null;
+    const modeLabel = osdText ? `OSD: ${osdText}` : `MODE: ${settings.display_mode}`;
     silkMode.textContent = modeLabel;
 
     // Color theme
@@ -483,8 +484,13 @@
     renderSpeakers(speakers || [], settings.selected_speaker_id ?? null, activeCount || 0);
 
     // Now Playing
-    playerStateBadge.textContent = np.active ? np.player_state : "IDLE (8-BIT)";
-    playerStateBadge.className = np.active ? "badge badge-live" : "badge";
+    const isVisualizerOnly = settings.display_mode === "VISUALIZER_ONLY";
+    playerStateBadge.textContent = np.active
+      ? np.player_state
+      : isVisualizerOnly
+      ? "VISUALIZER ONLY"
+      : "IDLE (8-BIT)";
+    playerStateBadge.className = np.active || isVisualizerOnly ? "badge badge-live" : "badge";
     silkSpeaker.textContent = np.speaker_name ? np.speaker_name.toUpperCase() : "NO SPEAKER";
 
     if (np.active) {
@@ -498,6 +504,11 @@
       npSpeaker.textContent = `${np.speaker_name || "—"}${
         np.is_group ? " [Group]" : ""
       }${allSpeakers}`;
+    } else if (isVisualizerOnly) {
+      npTitle.textContent = "Visualizer Only (Mic / Turntable)";
+      npArtist.textContent = "Full-screen audio spectrum — no Google Cast required.";
+      npAlbum.textContent = "";
+      npSpeaker.textContent = "Speaker: —";
     } else {
       npTitle.textContent = `Idle — Showing 8-Bit Art (${currentArtId})`;
       npArtist.textContent =

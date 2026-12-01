@@ -180,70 +180,164 @@ def _html_escape(value):
 
 
 def render_setup_html(ap_ssid, config, networks=None, message=""):
-    """Render lightweight mobile-friendly Wi-Fi & backend setup HTML page."""
-    ssid_val = _html_escape(config.get("ssid", ""))
-    backend_val = _html_escape(config.get("backend_url", ""))
-    name_val = _html_escape(config.get("device_name", "YTM Matrix"))
-    rot_val = int(config.get("rotation", 0))
+    """Render Option A ('Matrix Studio') captive setup HTML page (~3.5-4.5 KB)."""
+    ssid_raw = str(config.get("ssid") or "")
+    ssid_val = _html_escape(ssid_raw)
+    backend_val = _html_escape(config.get("backend_url") or "")
+    name_val = _html_escape(config.get("device_name") or "YTM Matrix")
+    try:
+        rot_val = int(config.get("rotation") or 0) % 360
+    except (TypeError, ValueError):
+        rot_val = 0
+    if rot_val not in (0, 90, 180, 270):
+        rot_val = 0
 
-    options_html = ""
+    chips_html = ""
     if networks:
-        opts = ['<option value="">-- Choose scanned Wi-Fi --</option>']
+        chips = []
         for net in networks:
-            esc = _html_escape(net)
-            opts.append('<option value="' + esc + '">' + esc + "</option>")
-        options_html = (
-            '<label>Nearby Networks</label>'
-            '<select onchange="if(this.value)document.getElementById(\'ssid\').value=this.value">'
-            + "".join(opts)
-            + "</select>"
+            if isinstance(net, (tuple, list)):
+                net_ssid = str(net[0] or "")
+                rssi = net[1] if len(net) > 1 else None
+            else:
+                net_ssid = str(net or "")
+                rssi = None
+            if not net_ssid:
+                continue
+            esc_ssid = _html_escape(net_ssid)
+            cls = "ch on" if net_ssid == ssid_raw else "ch"
+            label = esc_ssid
+            if rssi is not None:
+                label += " <span>" + _html_escape(str(rssi)) + "</span>"
+            chips.append(
+                '<button type="button" class="' + cls + '" data-s="' + esc_ssid
+                + '" onclick="pickNet(this)">' + label + "</button>"
+            )
+        if chips:
+            chips_html = '<div class="lbl">Nearby Wi-Fi</div><div class="chips">' + "".join(chips) + "</div>"
+
+    rot_pills = []
+    for deg in (0, 90, 180, 270):
+        cls = "rp on" if deg == rot_val else "rp"
+        rot_pills.append(
+            '<button type="button" class="' + cls + '" data-r="' + str(deg)
+            + '" onclick="pickRot(this)">' + str(deg) + "&deg;</button>"
         )
 
-    rot_opts = []
-    for deg in (0, 90, 180, 270):
-        sel = " selected" if deg == rot_val else ""
-        rot_opts.append('<option value="' + str(deg) + '"' + sel + ">" + str(deg) + " deg</option>")
-
-    msg_html = ""
-    if message:
-        msg_html = '<div class="msg">' + _html_escape(message) + "</div>"
+    msg_html = '<div class="msg">' + _html_escape(message) + "</div>" if message else ""
 
     return (
-        "<!DOCTYPE html><html><head>"
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>" + _html_escape(ap_ssid) + " Setup</title>"
-        "<style>"
-        "body{font-family:sans-serif;background:#101218;color:#f4f6fb;margin:0;padding:18px;}"
-        ".card{max-width:420px;margin:0 auto;background:#191d28;border:1px solid #2b3145;"
-        "border-radius:12px;padding:18px;}"
-        "h1{font-size:18px;margin:0 0 6px;color:#ff304f;}"
-        "p{font-size:13px;color:#b2bbd0;margin:0 0 14px;}"
-        "label{display:block;font-size:12px;color:#c9d2e6;margin:10px 0 4px;}"
-        "input,select{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;"
-        "border:1px solid #343c54;background:#0e1016;color:#fff;font-size:14px;}"
-        "button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:8px;"
-        "background:#ff304f;color:#fff;font-size:15px;font-weight:bold;cursor:pointer;}"
-        ".msg{background:#233229;border:1px solid #3c8c5b;padding:10px;border-radius:8px;margin-bottom:12px;font-size:13px;}"
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>YTM Matrix Setup</title><style>"
+        "*{box-sizing:border-box}body{margin:0;padding:16px;background:#090b10;color:#eef2ff;"
+        "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}"
+        ".card{max-width:420px;margin:0 auto;background:#0e1118;border:1px solid #1e2436;"
+        "border-radius:14px;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.45)}"
+        ".hdr{display:flex;align-items:center;gap:12px;margin-bottom:14px}"
+        ".eq{display:flex;align-items:flex-end;gap:2px;height:28px;padding:5px 6px;"
+        "border-radius:8px;background:linear-gradient(135deg,#ff304f,#ff7a2f)}"
+        ".eq i{display:block;width:3px;border-radius:2px;background:#fff;animation:b .9s ease-in-out infinite}"
+        ".eq i:nth-child(2){animation-delay:.18s}.eq i:nth-child(3){animation-delay:.36s}"
+        ".eq i:nth-child(4){animation-delay:.12s}"
+        "@keyframes b{0%,100%{height:5px}50%{height:16px}}"
+        "h1{margin:0;font-size:17px;letter-spacing:.2px}.ap{font-size:12px;color:#8e99b8;margin-top:2px}"
+        ".lbl,label{display:block;font-size:12px;color:#a8b3cf;margin:11px 0 5px;font-weight:600}"
+        "input{width:100%;padding:10px 11px;border-radius:9px;border:1px solid #262e45;"
+        "background:#090b10;color:#fff;font-size:14px;outline:none}"
+        "input:focus{border-color:#ff4b45}"
+        ".pw{display:flex;gap:6px}.pw input{flex:1}"
+        ".tog{padding:0 12px;border-radius:9px;border:1px solid #262e45;background:#151a27;"
+        "color:#cbd5f5;font-size:12px;cursor:pointer}"
+        ".chips,.rots{display:flex;flex-wrap:wrap;gap:6px}"
+        ".ch,.rp{padding:6px 10px;border-radius:999px;border:1px solid #273049;"
+        "background:#141926;color:#cbd5f5;font-size:12px;cursor:pointer}"
+        ".ch.on,.rp.on{border-color:#ff4745;background:rgba(255,48,79,.16);color:#fff}"
+        ".hint{font-size:11px;color:#74809e;margin-top:4px}"
+        "details{margin-top:13px;border:1px solid #1d2334;border-radius:10px;padding:8px 11px;background:#0b0e14}"
+        "summary{font-size:12px;color:#9aa6c4;cursor:pointer;font-weight:600}"
+        ".rots{margin-top:4px}.rp{flex:1;text-align:center;border-radius:8px}"
+        ".go{width:100%;margin-top:16px;padding:12px;border:0;border-radius:10px;"
+        "background:linear-gradient(90deg,#ff304f,#ff6338);color:#fff;font-size:15px;font-weight:700;cursor:pointer}"
+        ".msg{background:rgba(255,48,79,.14);border:1px solid #ff4745;color:#ffd5dc;"
+        "padding:9px 11px;border-radius:9px;margin-bottom:10px;font-size:12px}"
         "</style></head><body><div class='card'>"
-        "<h1>YouTube Music 32x32 Matrix</h1>"
-        "<p>Provisioning AP: <b>" + _html_escape(ap_ssid) + "</b></p>"
+        "<div class='hdr'><div class='eq'><i></i><i></i><i></i><i></i></div>"
+        "<div><h1>YTM Matrix Setup</h1><div class='ap'>AP: <b>" + _html_escape(ap_ssid) + "</b></div></div></div>"
         + msg_html
-        + '<form method="POST" action="/save">'
-        + options_html
-        + '<label for="ssid">Wi-Fi SSID</label>'
-        '<input id="ssid" name="ssid" required value="' + ssid_val + '" placeholder="Home Wi-Fi">'
-        '<label for="password">Wi-Fi Password</label>'
-        '<input id="password" name="password" type="password" placeholder="Leave blank if open">'
-        '<label for="backend_url">Pi 5 Backend URL (optional)</label>'
-        '<input id="backend_url" name="backend_url" value="' + backend_val + '" '
-        'placeholder="http://192.168.1.50:8000 (blank = mDNS auto)">'
-        '<label for="device_name">Display Name</label>'
-        '<input id="device_name" name="device_name" value="' + name_val + '">'
-        '<label for="rotation">Panel Rotation</label>'
-        '<select id="rotation" name="rotation">' + "".join(rot_opts) + "</select>"
-        '<button type="submit">Save &amp; Connect</button>'
-        "</form></div></body></html>"
+        + "<form method='POST' action='/save'>"
+        + chips_html
+        + "<label for='ssid'>Network Name (SSID)</label>"
+        "<input id='ssid' name='ssid' type='text' required value='" + ssid_val + "' placeholder='Home Wi-Fi'>"
+        "<label for='password'>Wi-Fi Password</label>"
+        "<div class='pw'><input id='password' name='password' type='password' placeholder='Leave blank if open'>"
+        "<button type='button' class='tog' onclick='togPw(this)'>Show</button></div>"
+        "<label for='backend_url'>Visualizer Server URL</label>"
+        "<input id='backend_url' name='backend_url' type='text' required value='" + backend_val + "' "
+        "placeholder='http://192.168.1.163:8000'>"
+        "<div class='hint'>e.g. http://192.168.1.163:8000</div>"
+        "<details><summary>Display Options</summary>"
+        "<label for='device_name'>Display Name</label>"
+        "<input id='device_name' name='device_name' type='text' value='" + name_val + "'>"
+        "<div class='lbl'>Panel Rotation</div>"
+        "<input id='rotation' name='rotation' type='hidden' value='" + str(rot_val) + "'>"
+        "<div class='rots'>" + "".join(rot_pills) + "</div>"
+        "</details>"
+        "<button type='submit' class='go'>Save &amp; Connect &rarr;</button>"
+        "</form></div><script>"
+        "function pickNet(b){document.getElementById('ssid').value=b.getAttribute('data-s');"
+        "var c=document.querySelectorAll('.ch');for(var i=0;i<c.length;i++)c[i].classList.remove('on');"
+        "b.classList.add('on');}"
+        "function togPw(b){var p=document.getElementById('password');"
+        "var s=p.type==='password';p.type=s?'text':'password';b.textContent=s?'Hide':'Show';}"
+        "function pickRot(b){document.getElementById('rotation').value=b.getAttribute('data-r');"
+        "var r=document.querySelectorAll('.rp');for(var i=0;i<r.length;i++)r[i].classList.remove('on');"
+        "b.classList.add('on');}"
+        "</script></body></html>"
     )
+
+
+def handle_setup_post(form, cfg, ap_ssid, networks=None, config_path=DEFAULT_CONFIG_PATH):
+    """Validate and persist `/save` form submission, returning `(ok, status, html, new_cfg)`."""
+    ssid = (form.get("ssid") or "").strip()
+    backend_url = (form.get("backend_url") or "").strip().rstrip("/")
+    device_name = (form.get("device_name") or cfg.get("device_name") or "YTM Matrix").strip() or "YTM Matrix"
+    try:
+        rot = int(form.get("rotation") if form.get("rotation") not in (None, "") else cfg.get("rotation", 0)) % 360
+    except (TypeError, ValueError):
+        rot = 0
+    if rot not in (0, 90, 180, 270):
+        rot = 0
+
+    draft_cfg = dict(cfg)
+    draft_cfg["ssid"] = ssid
+    draft_cfg["backend_url"] = backend_url
+    draft_cfg["device_name"] = device_name
+    draft_cfg["rotation"] = rot
+
+    if not ssid or not backend_url:
+        if not ssid and not backend_url:
+            err = "Please enter both a Wi-Fi SSID and Visualizer Server URL."
+        elif not ssid:
+            err = "Please enter a Wi-Fi Network Name (SSID)."
+        else:
+            err = "Please enter the Visualizer Server URL (e.g. http://192.168.1.163:8000)."
+        err_html = render_setup_html(ap_ssid, draft_cfg, networks=networks, message=err)
+        return False, 400, err_html, None
+
+    new_cfg = dict(draft_cfg)
+    new_cfg["password"] = form.get("password") or ""
+    new_cfg["force_setup"] = False
+    save_config(new_cfg, config_path)
+
+    ok_html = (
+        "<!DOCTYPE html><html><body style='font-family:sans-serif;"
+        "background:#090b10;color:#eef2ff;padding:24px;text-align:center'>"
+        "<h2 style='color:#ff4b45'>Settings Saved</h2>"
+        "<p>Connecting to <b>" + _html_escape(ssid) + "</b>...</p>"
+        "</body></html>"
+    )
+    return True, 200, ok_html, new_cfg
 
 
 def build_captive_dns_response(query_bytes, ip=AP_IP):
@@ -532,7 +626,7 @@ async def connect_wifi(ssid, password, max_retries=3, timeout_sec=12, on_status=
                 return sta.ifconfig()[0]
             if on_status is not None:
                 on_status(attempt, max_retries)
-            await asyncio.sleep(0.15)
+            await asyncio.sleep(0.2)
     return None
 
 
@@ -648,50 +742,20 @@ async def run_captive_portal(display, config_path=DEFAULT_CONFIG_PATH, buttons=N
 
             if method == "POST" and path == "/save":
                 form = parse_form_urlencoded(body)
-                ssid = (form.get("ssid") or "").strip()
-                if not ssid:
-                    html = render_setup_html(
-                        ap_ssid, cfg, networks=networks, message="Please enter a Wi-Fi SSID."
-                    )
-                    resp = (
-                        "HTTP/1.1 400 Bad Request\r\n"
-                        "Content-Type: text/html; charset=utf-8\r\n"
-                        "Connection: close\r\n\r\n" + html
-                    )
-                    writer.write(resp.encode("utf-8"))
-                    await writer.drain()
-                    return
-
-                new_cfg = dict(cfg)
-                new_cfg["ssid"] = ssid
-                new_cfg["password"] = form.get("password") or ""
-                new_cfg["backend_url"] = (form.get("backend_url") or "").strip().rstrip("/")
-                new_cfg["device_name"] = (form.get("device_name") or "YTM Matrix").strip() or "YTM Matrix"
-                try:
-                    rot = int(form.get("rotation") or 0) % 360
-                    new_cfg["rotation"] = rot if rot in (0, 90, 180, 270) else 0
-                except ValueError:
-                    new_cfg["rotation"] = 0
-                new_cfg["force_setup"] = False
-
-                save_config(new_cfg, config_path)
-                saved_holder[0] = new_cfg
-
-                ok_html = (
-                    "<!DOCTYPE html><html><body style='font-family:sans-serif;"
-                    "background:#101218;color:#fff;padding:24px;text-align:center'>"
-                    "<h2 style='color:#00ebff'>Settings Saved</h2>"
-                    "<p>Connecting to <b>" + _html_escape(ssid) + "</b>...</p>"
-                    "</body></html>"
+                ok, status_code, resp_html, new_cfg = handle_setup_post(
+                    form, cfg, ap_ssid, networks=networks, config_path=config_path
                 )
+                status_line = "200 OK" if status_code == 200 else "400 Bad Request"
                 resp = (
-                    "HTTP/1.1 200 OK\r\n"
+                    "HTTP/1.1 " + status_line + "\r\n"
                     "Content-Type: text/html; charset=utf-8\r\n"
-                    "Connection: close\r\n\r\n" + ok_html
+                    "Connection: close\r\n\r\n" + resp_html
                 )
                 writer.write(resp.encode("utf-8"))
                 await writer.drain()
-                done_event.set()
+                if ok and new_cfg is not None:
+                    saved_holder[0] = new_cfg
+                    done_event.set()
                 return
 
             if path in ("/generate_204", "/hotspot-detect.html", "/connecttest.txt", "/ncsi.txt"):

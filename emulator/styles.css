@@ -473,6 +473,12 @@ h1 {
   font-size: 0.76rem;
 }
 
+.segmented.three-up.compact .seg-btn {
+  padding: 4px 6px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
 .segmented.three-up { grid-template-columns: repeat(3, 1fr); }
 .segmented.four-up { grid-template-columns: repeat(2, 1fr); }
 

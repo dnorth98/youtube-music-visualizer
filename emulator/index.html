@@ -83,7 +83,7 @@
                 <span class="hw-cap">B</span>
                 <span class="hw-label">
                   <strong>Mode</strong>
-                  <small>Viz ↔ 8-Bit</small>
+                  <small>YTM → Vis → 8-Bit</small>
                 </span>
               </button>
             </div>
@@ -119,8 +119,11 @@
             <div class="card hero-card">
               <div class="card-header">
                 <span id="player-state-badge" class="badge badge-live">IDLE</span>
-                <div class="segmented compact" id="quick-mode-buttons">
+                <div class="segmented three-up compact" id="quick-mode-buttons">
                   <button type="button" data-mode="VISUALIZER" class="seg-btn active">
+                    YTM Vis
+                  </button>
+                  <button type="button" data-mode="VISUALIZER_ONLY" class="seg-btn">
                     Visualizer
                   </button>
                   <button type="button" data-mode="PIXEL_ART" class="seg-btn">
@@ -262,8 +265,11 @@
       <div class="drawer-body">
         <div class="drawer-section">
           <div class="field-label">Display Layout</div>
-          <div class="segmented" id="mode-buttons">
+          <div class="segmented three-up" id="mode-buttons">
             <button type="button" data-mode="VISUALIZER" class="seg-btn active">
+              YTM Vis
+            </button>
+            <button type="button" data-mode="VISUALIZER_ONLY" class="seg-btn">
               Visualizer
             </button>
             <button type="button" data-mode="PIXEL_ART" class="seg-btn">

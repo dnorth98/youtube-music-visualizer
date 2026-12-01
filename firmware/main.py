@@ -10,6 +10,7 @@ from display import (
     MatrixDisplay,
     next_brightness_level,
     next_color_theme,
+    next_display_mode,
 )
 from sync_client import DeviceState, SyncClient
 from wifi_provision import (
@@ -86,10 +87,9 @@ class MatrixApp:
 
             def _wifi_status(attempt, total):
                 t_sec = ticks_diff(ticks_ms(), start_ms) / 1000.0
-                self.display.render_status_screen(
-                    "WIFI",
-                    "TRY " + str(attempt) + "/" + str(total),
-                    color=(0, 235, 255),
+                self.display.render_wifi_status_screen(
+                    attempt,
+                    total,
                     t_sec=t_sec,
                     brightness=self.state.brightness,
                 )
@@ -219,15 +219,23 @@ class MatrixApp:
                 "remaining_sec": 1.8,
                 "expires_ms": now_ms + 1800,
             }
+            self._local_overlay_until_ms = now_ms + 1800
             self._spawn(self._send_button_async("a-long"))
         elif ev == "b_short":
+            next_mode, next_idx = next_display_mode(self.state.display_mode)
+            self.state.display_mode = next_mode
+            self.state.mark_local_override("display_mode", 2500, now_ms)
             self.speaker_overlay = None
-            self.local_osd = None
-            if self.state.display_mode == "PIXEL_ART":
-                self.state.display_mode = "VISUALIZER"
-            else:
-                self.state.display_mode = "PIXEL_ART"
-            self.state.mark_local_override("display_mode", 2000, now_ms)
+            self.local_osd = {
+                "kind": "mode",
+                "mode": next_mode,
+                "index": next_idx,
+                "total": 3,
+                "duration_sec": 2.5,
+                "remaining_sec": 2.5,
+                "expires_ms": now_ms + 2500,
+            }
+            self._local_overlay_until_ms = now_ms + 2500
             self._spawn(self._send_button_async("b"))
         elif ev == "b_long":
             next_theme = next_color_theme(self.state.color_theme)
@@ -242,6 +250,7 @@ class MatrixApp:
                 "remaining_sec": 1.8,
                 "expires_ms": now_ms + 1800,
             }
+            self._local_overlay_until_ms = now_ms + 1800
             self._spawn(self._send_button_async("b-long"))
         elif ev == "ab_chord":
             self.setup_requested = True
@@ -276,7 +285,7 @@ class MatrixApp:
             self._refresh_osd_timers(now_ms)
 
             mode = self.state.display_mode
-            want_audio = (
+            want_audio = (mode == "VISUALIZER_ONLY") or (
                 self.state.active
                 and mode == "VISUALIZER"
                 and self.state.state in ("PLAYING", "BUFFERING")
@@ -350,6 +359,9 @@ class MatrixApp:
                     if self.state.remote_theme_osd is not None and not local_active:
                         self.speaker_overlay = None
                         self.local_osd = self.state.remote_theme_osd
+                    elif self.state.remote_mode_osd is not None and not local_active:
+                        self.speaker_overlay = None
+                        self.local_osd = self.state.remote_mode_osd
                     elif self.state.remote_overlay is not None and not local_active:
                         self.local_osd = None
                         self.speaker_overlay = self.state.remote_overlay

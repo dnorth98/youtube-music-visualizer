@@ -62,7 +62,7 @@ def test_env_overrides_apply_valid_and_ignore_invalid(monkeypatch, tmp_path: Pat
         base,
         environ={
             "YTM_VIZ_SOURCE": "mock",
-            "YTM_VIZ_DISPLAY_MODE": "spectrum",
+            "YTM_VIZ_DISPLAY_MODE": "visualizer-only",
             "YTM_VIZ_COLOR_THEME": "neon",
             "YTM_VIZ_PIXEL_ART_SCENE": "donkey-kong",
             "YTM_VIZ_TEXT_STYLE": "scroll",
@@ -74,7 +74,7 @@ def test_env_overrides_apply_valid_and_ignore_invalid(monkeypatch, tmp_path: Pat
         },
     )
     assert overridden.source == SourceMode.MOCK
-    assert overridden.display_mode == DisplayMode.SPECTRUM
+    assert overridden.display_mode == DisplayMode.VISUALIZER_ONLY
     assert overridden.color_theme == ColorTheme.NEON
     assert overridden.pixel_art_scene == PixelArtScene.DONKEY_KONG
     assert overridden.text_style == TextStyle.SCROLL

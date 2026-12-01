@@ -48,6 +48,11 @@ from .renderer import (
 
 
 BRIGHTNESS_STEPS: tuple[float, ...] = (1.0, 0.65, 0.35, 0.15)
+DISPLAY_MODE_CYCLE: tuple[DisplayMode, ...] = (
+    DisplayMode.VISUALIZER,
+    DisplayMode.VISUALIZER_ONLY,
+    DisplayMode.PIXEL_ART,
+)
 COLOR_THEME_CYCLE: tuple[ColorTheme, ...] = (
     ColorTheme.RAINBOW,
     ColorTheme.NEON,
@@ -111,6 +116,7 @@ class VisualizerController:
                 overlay_type=data.get("overlay_type", "speaker"),
                 speaker_name=data.get("speaker_name", ""),
                 theme=data.get("theme"),
+                mode=data.get("mode"),
                 is_group=data.get("is_group", False),
                 index=data.get("index", 0),
                 total=data.get("total", 0),
@@ -118,6 +124,22 @@ class VisualizerController:
                 duration_sec=data["duration_sec"],
                 message=data.get("message"),
             )
+
+    @staticmethod
+    def _make_mode_overlay(mode: DisplayMode) -> dict[str, Any]:
+        idx = DISPLAY_MODE_CYCLE.index(mode) if mode in DISPLAY_MODE_CYCLE else 0
+        return {
+            "overlay_type": "mode",
+            "speaker_name": "",
+            "theme": None,
+            "mode": mode.value,
+            "is_group": False,
+            "index": idx,
+            "total": len(DISPLAY_MODE_CYCLE),
+            "duration_sec": 2.5,
+            "expires_mono": time.monotonic() + 2.5,
+            "message": None,
+        }
 
     def update_settings(self, update: SettingsUpdate) -> AppSettings:
         with self._lock:
@@ -127,7 +149,10 @@ class VisualizerController:
                     self.settings.selected_speaker_id = None
                 self.settings.source = update.source
             if "display_mode" in fields and update.display_mode is not None:
+                mode_changed = update.display_mode != self.settings.display_mode
                 self.settings.display_mode = update.display_mode
+                if mode_changed:
+                    self._overlay_data = self._make_mode_overlay(update.display_mode)
             if "color_theme" in fields and update.color_theme is not None:
                 theme_changed = update.color_theme != self.settings.color_theme
                 self.settings.color_theme = update.color_theme
@@ -235,13 +260,16 @@ class VisualizerController:
         return self.get_snapshot()
 
     def press_button_b(self) -> StateSnapshot:
-        """Hardware Button B: toggle between Visualizer and 8-Bit Pixel Art mode."""
+        """Hardware Button B: cycle YTM Visualizer -> Visualizer Only -> 8-Bit Art."""
         with self._lock:
-            self._overlay_data = None
-            if self.settings.display_mode == DisplayMode.PIXEL_ART:
-                self.settings.display_mode = DisplayMode.VISUALIZER
-            else:
-                self.settings.display_mode = DisplayMode.PIXEL_ART
+            cur = self.settings.display_mode
+            try:
+                idx = DISPLAY_MODE_CYCLE.index(cur)
+                next_mode = DISPLAY_MODE_CYCLE[(idx + 1) % len(DISPLAY_MODE_CYCLE)]
+            except ValueError:
+                next_mode = DISPLAY_MODE_CYCLE[0]
+            self.settings.display_mode = next_mode
+            self._overlay_data = self._make_mode_overlay(next_mode)
             self.config_store.save(self.settings)
         return self.get_snapshot()
 
@@ -461,8 +489,13 @@ class VisualizerController:
         settings, speakers, active_count, artwork, np, overlay, t_sec, current_art = (
             self._resolve_context()
         )
+        audio_state = (
+            PlayerState.PLAYING
+            if settings.display_mode == DisplayMode.VISUALIZER_ONLY
+            else np.player_state
+        )
         bands, peaks = self.audio_engine.step(
-            player_state=np.player_state,
+            player_state=audio_state,
             audio_mode=settings.audio_mode,
             t_sec=t_sec,
         )
@@ -686,7 +719,15 @@ def create_app(
                     snapshot.settings.youtube_music_only,
                     snapshot.active_speaker_count,
                     snapshot.current_pixel_art,
-                    bool(snapshot.overlay),
+                    (
+                        snapshot.overlay.overlay_type,
+                        snapshot.overlay.mode,
+                        snapshot.overlay.theme,
+                        snapshot.overlay.speaker_name,
+                        snapshot.overlay.message,
+                    )
+                    if snapshot.overlay
+                    else None,
                     len(snapshot.speakers),
                     snapshot.cast_status,
                 )

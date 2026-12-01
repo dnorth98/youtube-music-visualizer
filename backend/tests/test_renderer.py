@@ -1,13 +1,10 @@
-"""Unit tests for artwork processing, themes, 8-bit art, text wrapping, and 32x32 renderer."""
-
-from PIL import Image
+"""Unit tests for theme palettes, 8-bit art, text wrapping, overlays, and 32x32 renderer."""
 
 from ytm_visualizer.artwork import (
+    THEME_PALETTES,
     ArtworkManager,
-    extract_palette,
     generate_mock_artwork,
     get_theme_palette,
-    process_image,
 )
 from ytm_visualizer.cast_monitor import build_now_playing
 from ytm_visualizer.mock_source import MockSource
@@ -46,40 +43,19 @@ def test_wrap_text_3x5_handles_short_multiword_and_long_words():
     assert all(len(line) <= 8 for line in wrapped_long)
 
 
-def test_artwork_processing_and_palette_extraction():
-    img = Image.new("RGB", (80, 60))
-    px = img.load()
-    for y in range(60):
-        for x in range(80):
-            if x < 28:
-                px[x, y] = (230, 30, 70)
-            elif x < 55:
-                px[x, y] = (30, 140, 240)
-            else:
-                px[x, y] = (240, 210, 40)
-
-    result = process_image(img, source_key="test://img")
-    assert len(result.rgb32) == 32 * 32 * 3
-    assert len(result.rgb12) == 12 * 12 * 3
-
-    palette = extract_palette(img)
-    assert palette.primary.as_tuple() != palette.secondary.as_tuple()
-
-
-def test_theme_palettes_and_optional_artwork_palette():
+def test_theme_palettes_cover_all_6_presets_and_return_copies():
     art_palette = ColorPalette(
         primary=RGBColor(r=120, g=200, b=90),
         secondary=RGBColor(r=90, g=110, b=220),
         accent=RGBColor(r=250, g=240, b=180),
     )
-    neon = get_theme_palette(ColorTheme.NEON, art_palette)
-    assert neon.primary.as_tuple() != art_palette.primary.as_tuple()
-
-    chosen_art = get_theme_palette(ColorTheme.ARTWORK, art_palette)
-    assert chosen_art == art_palette
-
-    fallback_art = get_theme_palette(ColorTheme.ARTWORK, None)
-    assert fallback_art == get_theme_palette(ColorTheme.YTM_RED, None)
+    assert len(THEME_PALETTES) == 6
+    for theme in ColorTheme:
+        pal = get_theme_palette(theme, art_palette)
+        assert pal == THEME_PALETTES[theme]
+        # Returns a copy rather than aliasing shared globals
+        pal.primary.r = 1
+        assert THEME_PALETTES[theme].primary.r != 1
 
 
 def test_mock_source_has_active_and_idle_speakers_and_tracks():
@@ -93,11 +69,7 @@ def test_mock_source_has_active_and_idle_speakers_and_tracks():
 
     np_first = build_now_playing(speakers_first, source=SourceMode.MOCK)
     assert np_first.active is True
-    assert np_first.artwork_url is not None
-
-    art = mgr.get_cached(np_first.artwork_url)
-    assert art is not None
-    assert len(art.rgb32) == FRAME_BYTE_LEN
+    assert mgr.get_cached(np_first.artwork_url) is None
 
     first_title = np_first.title
     mock.next_track()
@@ -170,7 +142,7 @@ def test_8bit_pixel_art_scenes_including_new_arcade_classics_and_auto_cycling():
 def test_matrix_renderer_static_cards_scroll_themes_and_static_osd():
     renderer = MatrixRenderer()
     audio = SimulatedAudioEngine()
-    art = generate_mock_artwork("seed", (255, 40, 90), (40, 90, 255), (255, 220, 90))
+    art = generate_mock_artwork("seed")
 
     short_np = NowPlaying(
         active=True,
@@ -297,3 +269,107 @@ def test_paused_visualizer_draws_center_pause_icon_without_overlapping_text():
     # Centered pause bars in lower spectrum area (x=12..13 and x=18..19, center_y=21) must be lit
     assert sum(px(12, 21)) > 0
     assert sum(px(18, 21)) > 0
+
+
+def test_visualizer_only_renders_full_height_bars_when_idle():
+    renderer = MatrixRenderer()
+    idle_np = NowPlaying(active=False, player_state=PlayerState.IDLE, source=SourceMode.CAST)
+    bands = [0.95] * 16
+
+    frame = renderer.render(
+        idle_np,
+        None,
+        bands,
+        bands,
+        DisplayMode.VISUALIZER_ONLY,
+        ColorTheme.NEON,
+        PixelArtScene.MARIO,
+        None,
+        t_sec=1.0,
+        brightness=1.0,
+    )
+    assert len(frame) == FRAME_BYTE_LEN
+    # Full-height spectrum bars light rows 2..30 even when Google Cast is idle
+    row3_slice = frame[3 * 32 * 3 : 4 * 32 * 3]
+    row30_slice = frame[30 * 32 * 3 : 31 * 32 * 3]
+    assert any(b > 0 for b in row3_slice)
+    assert any(b > 0 for b in row30_slice)
+    # No progress bar at row 31
+    row31_slice = frame[31 * 32 * 3 : 32 * 32 * 3]
+    assert all(b == 0 for b in row31_slice)
+
+    # Silent bands render pure black (does not fall back to 8-bit art)
+    quiet = renderer.render(
+        idle_np,
+        None,
+        [0.0] * 16,
+        [0.0] * 16,
+        DisplayMode.VISUALIZER_ONLY,
+        ColorTheme.RAINBOW,
+        PixelArtScene.MARIO,
+        None,
+        t_sec=1.0,
+        brightness=1.0,
+    )
+    assert all(b == 0 for b in quiet)
+
+
+def test_mode_switch_icon_overlays_and_theme_overlay():
+    renderer = MatrixRenderer()
+    idle_np = NowPlaying(active=False, player_state=PlayerState.IDLE, source=SourceMode.MOCK)
+    zeros = [0.0] * 16
+
+    for idx, mode in enumerate(
+        (DisplayMode.VISUALIZER, DisplayMode.VISUALIZER_ONLY, DisplayMode.PIXEL_ART)
+    ):
+        osd = SpeakerOverlay(
+            active=True,
+            overlay_type="mode",
+            mode=mode.value,
+            index=idx,
+            total=3,
+            remaining_sec=2.0,
+            duration_sec=2.5,
+        )
+        frame = renderer.render(
+            idle_np, None, zeros, zeros, mode, ColorTheme.RAINBOW, PixelArtScene.AUTO, osd, t_sec=0.25
+        )
+        assert len(frame) == FRAME_BYTE_LEN
+        # Top pagination pips (row 2), icon (rows 6..19), label (rows 22..26), countdown (row 30)
+        assert any(b > 0 for b in frame[2 * 32 * 3 : 3 * 32 * 3])
+        assert any(b > 0 for b in frame[10 * 32 * 3 : 16 * 32 * 3])
+        assert any(b > 0 for b in frame[22 * 32 * 3 : 27 * 32 * 3])
+        assert any(b > 0 for b in frame[30 * 32 * 3 : 31 * 32 * 3])
+
+    # Turntable sheen and Tetris falling piece animate over time
+    for mode in (DisplayMode.VISUALIZER_ONLY, DisplayMode.PIXEL_ART):
+        osd = SpeakerOverlay(
+            active=True,
+            overlay_type="mode",
+            mode=mode.value,
+            index=1,
+            total=3,
+            remaining_sec=2.0,
+            duration_sec=2.5,
+        )
+        f0 = renderer.render(
+            idle_np, None, zeros, zeros, mode, ColorTheme.RAINBOW, PixelArtScene.AUTO, osd, t_sec=0.0
+        )
+        f1 = renderer.render(
+            idle_np, None, zeros, zeros, mode, ColorTheme.RAINBOW, PixelArtScene.AUTO, osd, t_sec=0.4
+        )
+        assert f0[6 * 32 * 3 : 19 * 32 * 3] != f1[6 * 32 * 3 : 19 * 32 * 3]
+
+    # Theme OSD renders swatch bar on row 19
+    for theme in (ColorTheme.RAINBOW, ColorTheme.FIRE):
+        theme_osd = SpeakerOverlay(
+            active=True,
+            overlay_type="theme",
+            theme=theme.value,
+            remaining_sec=2.0,
+            duration_sec=2.5,
+        )
+        t_frame = renderer.render(
+            idle_np, None, zeros, zeros, DisplayMode.VISUALIZER, theme, PixelArtScene.AUTO, theme_osd, t_sec=0.5
+        )
+        assert any(b > 0 for b in t_frame[19 * 32 * 3 : 23 * 32 * 3])

@@ -11,6 +11,12 @@ _ZERO_FRAME = bytes(FRAME_BYTE_LEN)
 
 BRIGHTNESS_LEVELS = (1.0, 0.65, 0.35, 0.15)
 
+DISPLAY_MODE_ORDER = (
+    "VISUALIZER",
+    "VISUALIZER_ONLY",
+    "PIXEL_ART",
+)
+
 COLOR_THEME_ORDER = (
     "RAINBOW",
     "NEON",
@@ -157,6 +163,17 @@ def next_color_theme(current):
         return COLOR_THEME_ORDER[(idx + 1) % len(COLOR_THEME_ORDER)]
     except ValueError:
         return COLOR_THEME_ORDER[0]
+
+
+def next_display_mode(current):
+    """Return `(next_mode, next_index)` cycling VISUALIZER -> VISUALIZER_ONLY -> PIXEL_ART."""
+    name = (current or "VISUALIZER").strip().upper()
+    try:
+        idx = DISPLAY_MODE_ORDER.index(name)
+        next_idx = (idx + 1) % len(DISPLAY_MODE_ORDER)
+    except ValueError:
+        next_idx = 0
+    return DISPLAY_MODE_ORDER[next_idx], next_idx
 
 
 def wrap_text_3x5(text, max_chars=8, max_lines=3):
@@ -591,6 +608,10 @@ class MatrixDisplay:
             self._draw_countdown_bar(osd.get("remaining_sec", 1.0), osd.get("duration_sec", 1.8), p)
             return
 
+        if kind == "mode":
+            self._draw_mode_osd(osd, t_sec)
+            return
+
         line1 = osd.get("line1") or ""
         line2 = osd.get("line2") or ""
         col = tuple(osd.get("color") or (0, 235, 255))
@@ -600,6 +621,109 @@ class MatrixDisplay:
             c.draw_centered_text(line2, 16, (255, 255, 255))
         else:
             c.draw_centered_text(line1, 13, col)
+
+    def _draw_mode_osd(self, osd, t_sec):
+        c = self.canvas
+        mode = (osd.get("mode") or "VISUALIZER").strip().upper()
+        total = min(5, max(1, int(osd.get("total") or 3)))
+        idx_raw = int(osd.get("index") or 0)
+        active_dot = idx_raw % total
+
+        if mode == "VISUALIZER_ONLY":
+            tl_br = (0, 235, 255)
+            tr_bl = (255, 148, 42)
+            accent = (0, 235, 255)
+            label = "VISUAL"
+        elif mode == "PIXEL_ART":
+            tl_br = (195, 65, 255)
+            tr_bl = (0, 235, 255)
+            accent = (195, 65, 255)
+            label = "8-BIT"
+        else:
+            tl_br = (255, 18, 48)
+            tr_bl = (255, 118, 30)
+            accent = (255, 18, 48)
+            label = "YTM VIS"
+
+        self._draw_corner_brackets(tl_br, tr_bl)
+
+        # 3 top pagination pips at y=2..3 (x=12..19 for total=3)
+        pips_w = total * 3 - 1
+        start_x = (MATRIX_WIDTH - pips_w) // 2
+        for i in range(total):
+            dx = start_x + i * 3
+            dot_col = accent if i == active_dot else (44, 52, 72)
+            c.fill_rect(dx, 2, 2, 2, dot_col)
+
+        if mode == "VISUALIZER_ONLY":
+            # Record player / turntable at x=8..23, y=7..18
+            c.fill_rect(8, 7, 16, 12, (128, 72, 28))
+            c.fill_rect(9, 8, 14, 10, (176, 108, 46))
+            cx, cy = 14, 12
+            for dy in range(-5, 6):
+                for dx in range(-5, 6):
+                    r = math.sqrt(dx * dx + dy * dy)
+                    if r <= 4.7:
+                        c.set_pixel(cx + dx, cy + dy, (22, 24, 34))
+            # Rotating vinyl sheen pixels
+            phase = int(t_sec * 6.0) % 4
+            sheen_offsets = (
+                ((-3, -1), (-2, -2), (3, 1), (2, 2)),
+                ((-1, -3), (1, -3), (1, 3), (-1, 3)),
+                ((2, -2), (3, -1), (-2, 2), (-3, 1)),
+                ((3, 0), (2, -1), (-3, 0), (-2, 1)),
+            )[phase]
+            for sdx, sdy in sheen_offsets:
+                c.set_pixel(cx + sdx, cy + sdy, (95, 108, 130))
+            for dy in range(-2, 3):
+                for dx in range(-2, 3):
+                    if math.sqrt(dx * dx + dy * dy) <= 1.5:
+                        c.set_pixel(cx + dx, cy + dy, (255, 62, 48))
+            c.set_pixel(cx, cy, (255, 255, 255))
+            # Silver tonearm pivot (2x2 at 21,8) angled down-left to stylus (18,14)
+            silver = (205, 215, 230)
+            c.fill_rect(21, 8, 2, 2, silver)
+            for ax, ay in ((20, 10), (20, 11), (19, 12), (19, 13)):
+                c.set_pixel(ax, ay, silver)
+            c.set_pixel(18, 14, (0, 235, 255))
+        elif mode == "PIXEL_ART":
+            # Mini Tetris U-shaped well at x=8..23, y=6..19
+            well = (32, 42, 68)
+            c.fill_rect(8, 6, 1, 14, well)
+            c.fill_rect(23, 6, 1, 14, well)
+            c.fill_rect(8, 19, 16, 1, well)
+            # Stacked 2x2 tetrominoes along bottom
+            c.fill_rect(9, 17, 6, 2, (0, 235, 255))   # Cyan I
+            c.fill_rect(9, 15, 4, 2, (255, 42, 64))   # Red
+            c.fill_rect(15, 15, 4, 4, (255, 225, 32)) # Yellow O
+            c.fill_rect(19, 15, 2, 2, (52, 240, 72))  # Green
+            c.fill_rect(19, 17, 4, 2, (52, 240, 72))
+            # Falling purple T-piece
+            dy = int(t_sec * 3.0) % 3
+            ty = 7 + dy * 2
+            purple = (195, 65, 255)
+            c.fill_rect(15, ty, 2, 2, purple)
+            c.fill_rect(13, ty + 2, 6, 2, purple)
+        else:
+            # YouTube Music logo centered at (16, 12)
+            cx, cy = 16, 12
+            red = (255, 18, 48)
+            white = (255, 255, 255)
+            for dy in range(-6, 7):
+                for dx in range(-6, 7):
+                    r = math.sqrt(dx * dx + dy * dy)
+                    if r <= 6.2:
+                        if 3.8 <= r <= 4.9:
+                            c.set_pixel(cx + dx, cy + dy, white)
+                        else:
+                            c.set_pixel(cx + dx, cy + dy, red)
+            # Crisp white right-pointing play triangle (x=14..18, y=10..14)
+            c.fill_rect(14, 10, 2, 5, white)
+            c.fill_rect(16, 11, 2, 3, white)
+            c.set_pixel(18, 12, white)
+
+        c.draw_centered_text(label, 22, (255, 255, 255))
+        self._draw_countdown_bar(osd.get("remaining_sec", 1.0), osd.get("duration_sec", 2.5), accent)
 
     def _draw_progress_bar(self, state, primary, accent):
         c = self.canvas
@@ -756,6 +880,19 @@ class MatrixDisplay:
             self._draw_center_pause_icon(21, accent, t_sec)
         self._draw_progress_bar(state, primary, accent)
 
+    def _render_visualizer_only_mode(self, state, bands, peaks, color_theme):
+        primary, secondary, accent = self._resolve_palette(state, color_theme)
+        self._draw_spectrum_bars(
+            bands=bands,
+            peaks=peaks,
+            top_y=2,
+            bottom_y=30,
+            primary=primary,
+            secondary=secondary,
+            accent=accent,
+            rainbow=(color_theme == "RAINBOW"),
+        )
+
     def render_frame(
         self,
         state,
@@ -778,13 +915,15 @@ class MatrixDisplay:
         else:
             mode = (state.get("display_mode") or "VISUALIZER").upper()
             active = bool(state.get("active", False))
-            if mode == "PIXEL_ART" or not active:
+            color_theme = (state.get("color_theme") or "RAINBOW").upper()
+            peak_vals = peaks if peaks is not None else bands
+            if mode == "VISUALIZER_ONLY":
+                self._render_visualizer_only_mode(state, bands, peak_vals, color_theme)
+            elif mode == "PIXEL_ART" or not active:
                 scene = state.get("pixel_art_scene") or "AUTO"
                 pixel_art.render_pixel_art(self.canvas, scene, t_sec)
             else:
-                color_theme = (state.get("color_theme") or "RAINBOW").upper()
                 text_style = (state.get("text_style") or "STATIC").upper()
-                peak_vals = peaks if peaks is not None else bands
                 self._render_visualizer_mode(
                     state, bands, peak_vals, color_theme, text_style, t_sec
                 )
@@ -808,6 +947,47 @@ class MatrixDisplay:
         c.draw_marquee_text(ap_ssid or "YTM-MATRIX", 13, (255, 255, 255), t_sec, speed_px_per_sec=10.0, clip_x0=2, clip_x1=30, center_if_fits=True)
         c.draw_marquee_text(ip_addr or "192.168.4.1", 21, cyan, t_sec, speed_px_per_sec=9.0, clip_x0=2, clip_x1=30, center_if_fits=True)
 
+        buf = c.apply_brightness(brightness)
+        if self.driver is not None:
+            self.driver.present(buf)
+        return buf
+
+    def _draw_wifi_icon(self, cx, cy, color, t_sec):
+        """Draw an animated upward-facing Wi-Fi radar icon centered around (cx, cy)."""
+        c = self.canvas
+        level = int(t_sec * 3.0) % 4
+        dim = (24, 36, 52)
+        white = (255, 255, 255)
+
+        # Base dot
+        c.fill_rect(cx - 1, cy - 1, 2, 2, white)
+
+        # 3 concentric upward-facing arcs
+        arcs = (
+            (1, 3.0, 4.3),
+            (2, 5.8, 7.1),
+            (3, 8.6, 9.9),
+        )
+        for ring_idx, r_min, r_max in arcs:
+            col = color if level >= ring_idx else dim
+            max_r = int(r_max) + 1
+            for dy in range(-max_r, 0):
+                for dx in range(-max_r, max_r + 1):
+                    if abs(dx) > (-dy + 1):
+                        continue
+                    r = math.sqrt(dx * dx + dy * dy)
+                    if r_min <= r <= r_max:
+                        c.set_pixel(cx + dx, cy + dy, col)
+
+    def render_wifi_status_screen(self, attempt, total, t_sec=0.0, brightness=0.8):
+        """Render boot Wi-Fi connecting screen with animated Wi-Fi radar icon."""
+        c = self.canvas
+        c.clear()
+        cyan = (0, 235, 255)
+        self._draw_corner_brackets(cyan, (255, 255, 255), bottom_y=31)
+        c.draw_centered_text("WIFI", 2, cyan)
+        self._draw_wifi_icon(16, 20, cyan, t_sec)
+        c.draw_centered_text(str(attempt) + "/" + str(total), 24, (255, 255, 255))
         buf = c.apply_brightness(brightness)
         if self.driver is not None:
             self.driver.present(buf)

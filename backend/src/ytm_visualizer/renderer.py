@@ -419,9 +419,132 @@ class MatrixRenderer:
         if filled > 0:
             c.fill_rect(0, 30, filled, 2, color)
 
+    def _draw_mode_icon_ytm(self) -> None:
+        """Draw crisp YouTube Music badge (red disc, white ring, play triangle) at y=6..19."""
+        c = self.canvas
+        cx, cy = 15.5, 12.0
+        for py in range(6, 19):
+            dy = py - cy
+            for px in range(9, 23):
+                dx = px - cx
+                r = math.sqrt(dx * dx + dy * dy)
+                if r <= 6.2:
+                    if 3.7 <= r <= 4.9:
+                        c.set_pixel(px, py, (255, 255, 255))
+                    else:
+                        c.set_pixel(px, py, (255, 18, 48))
+
+        # Centered white right-pointing play triangle
+        tri_rows = ((14, 15), (14, 16), (14, 17), (14, 16), (14, 15))
+        for offset, (x0, x1) in enumerate(tri_rows):
+            py = 10 + offset
+            c.fill_rect(x0, py, x1 - x0 + 1, 1, (255, 255, 255))
+
+    def _draw_mode_icon_turntable(self, t_sec: float) -> None:
+        """Draw spinning vinyl turntable deck in y=7..18."""
+        c = self.canvas
+        # Warm wood plinth
+        c.fill_rect(8, 7, 16, 12, (128, 72, 28))
+        c.fill_rect(9, 8, 14, 10, (176, 108, 46))
+
+        # Spinning vinyl platter centered at (14, 12)
+        vx, vy = 14, 12
+        for py in range(8, 17):
+            dy = py - vy
+            for px in range(9, 19):
+                dx = px - vx
+                r = math.sqrt(dx * dx + dy * dy)
+                if r <= 4.7:
+                    if r <= 1.5:
+                        c.set_pixel(px, py, (255, 62, 48))
+                    else:
+                        c.set_pixel(px, py, (22, 24, 34))
+
+        # Rotating groove sheen highlights + center spindle
+        sheen_phases = (
+            ((-2, -2), (2, 2)),
+            ((0, -3), (0, 3)),
+            ((2, -2), (-2, 2)),
+            ((3, 0), (-3, 0)),
+        )
+        phase = int(t_sec * 6.0) % len(sheen_phases)
+        for sx, sy in sheen_phases[phase]:
+            c.set_pixel(vx + sx, vy + sy, (95, 108, 130))
+        c.set_pixel(vx, vy, (255, 255, 255))
+
+        # Silver tonearm + cyan stylus tip
+        c.fill_rect(20, 8, 2, 2, (200, 210, 225))
+        for px, py in ((21, 10), (20, 11), (20, 12), (19, 13)):
+            c.set_pixel(px, py, (215, 224, 240))
+        c.set_pixel(18, 14, (0, 235, 255))
+        c.set_pixel(17, 14, (0, 235, 255))
+
+    def _draw_mode_icon_tetris(self, t_sec: float) -> None:
+        """Draw mini Tetris well with colorful bottom blocks & dropping T-piece in y=6..19."""
+        c = self.canvas
+        well_col = (32, 42, 68)
+        c.fill_rect(8, 6, 1, 14, well_col)
+        c.fill_rect(23, 6, 1, 14, well_col)
+        c.fill_rect(8, 19, 16, 1, well_col)
+
+        # Stacked bottom tetromino blocks (2x2 px cells inside x=9..22, y=13..18)
+        c.fill_rect(9, 17, 8, 2, (0, 235, 255))    # Cyan I-bar
+        c.fill_rect(17, 15, 4, 4, (255, 220, 40))  # Yellow O-block
+        c.fill_rect(9, 15, 4, 2, (50, 235, 110))   # Green L/S base
+        c.fill_rect(11, 13, 2, 2, (50, 235, 110))  # Green L/S top
+        c.fill_rect(21, 15, 2, 4, (255, 48, 88))   # Red Z/L side
+        c.fill_rect(19, 13, 2, 2, (255, 48, 88))   # Red Z/L top
+
+        # Animated falling purple T-piece
+        dy = int(t_sec * 3.0) % 3
+        purple = (195, 65, 255)
+        c.fill_rect(13, 7 + dy, 6, 2, purple)
+        c.fill_rect(15, 9 + dy, 2, 2, purple)
+
     def _render_overlay(self, overlay: SpeakerOverlay, t_sec: float) -> None:
         c = self.canvas
-        if getattr(overlay, "overlay_type", "speaker") == "theme" and getattr(overlay, "theme", None):
+        overlay_type = getattr(overlay, "overlay_type", "speaker")
+
+        if overlay_type == "mode" and getattr(overlay, "mode", None):
+            mode_name = str(overlay.mode).upper()
+            if mode_name == DisplayMode.VISUALIZER_ONLY.value:
+                primary_col = (0, 235, 255)
+                secondary_col = (255, 148, 42)
+                label = "VISUAL"
+                idx_default = 1
+            elif mode_name == DisplayMode.PIXEL_ART.value:
+                primary_col = (195, 65, 255)
+                secondary_col = (0, 235, 255)
+                label = "8-BIT"
+                idx_default = 2
+            else:
+                primary_col = (255, 18, 48)
+                secondary_col = (255, 118, 30)
+                label = "YTM VIS"
+                idx_default = 0
+
+            self._draw_corner_brackets(primary_col, secondary_col)
+
+            total = min(7, max(1, overlay.total or 3))
+            active_dot = (overlay.index if overlay.total else idx_default) % total
+            pips_w = total * 3 - 1
+            start_x = (MATRIX_WIDTH - pips_w) // 2
+            for i in range(total):
+                dot_col = primary_col if i == active_dot else (44, 52, 72)
+                c.fill_rect(start_x + i * 3, 2, 2, 2, dot_col)
+
+            if mode_name == DisplayMode.VISUALIZER_ONLY.value:
+                self._draw_mode_icon_turntable(t_sec)
+            elif mode_name == DisplayMode.PIXEL_ART.value:
+                self._draw_mode_icon_tetris(t_sec)
+            else:
+                self._draw_mode_icon_ytm()
+
+            c.draw_centered_text(label, 22, (255, 255, 255))
+            self._draw_countdown_bar(overlay.remaining_sec, overlay.duration_sec, primary_col)
+            return
+
+        if overlay_type == "theme" and getattr(overlay, "theme", None):
             theme = str(overlay.theme).upper()
             pal = get_theme_palette(ColorTheme(theme) if theme in ColorTheme.__members__ else ColorTheme.RAINBOW)
             p, s, a = pal.primary.as_tuple(), pal.secondary.as_tuple(), pal.accent.as_tuple()
@@ -650,6 +773,27 @@ class MatrixRenderer:
             self._draw_center_pause_icon(21, accent, t_sec)
         self._draw_progress_bar(now_playing, primary, accent)
 
+    def _render_visualizer_only_mode(
+        self,
+        now_playing: NowPlaying,
+        artwork: object | None,
+        bands: list[float],
+        peaks: list[float],
+        color_theme: ColorTheme,
+    ) -> None:
+        """Full-screen 16-band spectrum visualizer with no Google Cast track info."""
+        primary, secondary, accent = self._resolve_palette(now_playing, artwork, color_theme)
+        self._draw_spectrum_bars(
+            bands=bands,
+            peaks=peaks,
+            top_y=2,
+            bottom_y=30,
+            primary=primary,
+            secondary=secondary,
+            accent=accent,
+            rainbow=(color_theme == ColorTheme.RAINBOW),
+        )
+
     def render(
         self,
         now_playing: NowPlaying,
@@ -670,9 +814,12 @@ class MatrixRenderer:
 
         if overlay is not None and overlay.active:
             self._render_overlay(overlay, t_sec)
+        elif mode == DisplayMode.VISUALIZER_ONLY:
+            self._render_visualizer_only_mode(
+                now_playing, artwork, bands, peak_vals, color_theme
+            )
         elif mode == DisplayMode.PIXEL_ART or not now_playing.active:
             render_pixel_art(self.canvas, pixel_art_scene, t_sec)
-
         else:
             self._render_visualizer_mode(
                 now_playing, artwork, bands, peak_vals, color_theme, text_style, t_sec

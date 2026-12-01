@@ -1,11 +1,13 @@
-"""Unit tests for firmware 32x32 display renderer, themes, 8-bit scenes, and OSDs."""
+"""Unit tests for firmware 32x32 display renderer, themes, modes, 8-bit scenes, and OSDs."""
 
 from display import (
     COLOR_THEME_ORDER,
+    DISPLAY_MODE_ORDER,
     FRAME_BYTE_LEN,
     MatrixDisplay,
     next_brightness_level,
     next_color_theme,
+    next_display_mode,
     rotate_xy,
     wrap_text_3x5,
 )
@@ -24,8 +26,16 @@ def test_wrap_and_helpers():
     assert next_brightness_level(0.65) == 0.35
     assert next_brightness_level(0.35) == 0.15
     assert next_brightness_level(0.15) == 1.0
+
+    assert len(COLOR_THEME_ORDER) == 6
     assert next_color_theme("RAINBOW") == "NEON"
-    assert next_color_theme("ARTWORK") == "RAINBOW"
+    assert next_color_theme("YTM_RED") == "RAINBOW"
+
+    assert DISPLAY_MODE_ORDER == ("VISUALIZER", "VISUALIZER_ONLY", "PIXEL_ART")
+    assert next_display_mode("VISUALIZER") == ("VISUALIZER_ONLY", 1)
+    assert next_display_mode("VISUALIZER_ONLY") == ("PIXEL_ART", 2)
+    assert next_display_mode("PIXEL_ART") == ("VISUALIZER", 0)
+
     assert rotate_xy(1, 2, 0) == (1, 2)
     assert rotate_xy(1, 2, 90) == (29, 1)
     assert rotate_xy(1, 2, 180) == (30, 29)
@@ -68,14 +78,36 @@ def test_visualizer_pure_black_static_cards_scroll_and_paused_icon():
     assert sum(_px(pbuf, 12, 21)) > 0
     assert sum(_px(pbuf, 18, 21)) > 0
 
-    # All modes & themes render non-empty frames
-    for mode in ("VISUALIZER", "SPECTRUM", "ARTWORK"):
-        for theme in COLOR_THEME_ORDER:
-            for style in ("STATIC", "SCROLL"):
-                st = dict(state, display_mode=mode, color_theme=theme, text_style=style)
-                frame = disp.render_frame(st, bands=bands, peaks=bands, t_sec=2.3)
-                assert len(frame) == FRAME_BYTE_LEN
-                assert any(b > 0 for b in frame)
+    # All supported visualizer themes & text styles render non-empty frames
+    for theme in COLOR_THEME_ORDER:
+        for style in ("STATIC", "SCROLL"):
+            st = dict(state, display_mode="VISUALIZER", color_theme=theme, text_style=style)
+            frame = disp.render_frame(st, bands=bands, peaks=bands, t_sec=2.3)
+            assert len(frame) == FRAME_BYTE_LEN
+            assert any(b > 0 for b in frame)
+
+
+def test_visualizer_only_renders_full_height_bars_even_when_idle():
+    disp = MatrixDisplay()
+    idle_state = {
+        "active": False,
+        "state": "IDLE",
+        "display_mode": "VISUALIZER_ONLY",
+        "color_theme": "NEON",
+        "brightness": 1.0,
+    }
+    bands = [0.85] * 16
+    buf = bytes(disp.render_frame(idle_state, bands=bands, peaks=bands, t_sec=1.0))
+    assert len(buf) == FRAME_BYTE_LEN
+    # Top bar rows reach y=6..10 (higher than VISUALIZER top_y=14)
+    assert sum(_px(buf, 0, 8)) > 0
+    # Row 31 stays pure black (no progress bar)
+    assert all(b == 0 for b in buf[31 * 32 * 3 : 32 * 32 * 3])
+    # No pause icon on paused state when bars are 0
+    zero_buf = bytes(
+        disp.render_frame(dict(idle_state, state="PAUSED"), bands=[0.0] * 16, peaks=[0.0] * 16, t_sec=1.0)
+    )
+    assert all(b == 0 for b in zero_buf)
 
 
 def test_all_9_pixel_art_scenes_and_auto_cycle():
@@ -96,7 +128,7 @@ def test_all_9_pixel_art_scenes_and_auto_cycle():
         assert f1 != f2
 
 
-def test_speaker_brightness_theme_and_setup_osds():
+def test_speaker_brightness_theme_mode_setup_and_wifi_screens():
     disp = MatrixDisplay()
     base = {"active": True, "display_mode": "VISUALIZER", "brightness": 1.0}
 
@@ -134,6 +166,50 @@ def test_speaker_brightness_theme_and_setup_osds():
     )
     assert any(b > 0 for b in thm_buf)
 
+    # Fun mode-switch icon OSDs (YTM VIS, spinning Turntable VISUAL, falling Tetris 8-BIT)
+    for idx, mode_name in enumerate(DISPLAY_MODE_ORDER):
+        m_a = bytes(
+            disp.render_frame(
+                base,
+                [0.0] * 16,
+                t_sec=0.0,
+                local_osd={
+                    "kind": "mode",
+                    "mode": mode_name,
+                    "index": idx,
+                    "total": 3,
+                    "remaining_sec": 2.0,
+                    "duration_sec": 2.5,
+                },
+            )
+        )
+        m_b = bytes(
+            disp.render_frame(
+                base,
+                [0.0] * 16,
+                t_sec=0.4,
+                local_osd={
+                    "kind": "mode",
+                    "mode": mode_name,
+                    "index": idx,
+                    "total": 3,
+                    "remaining_sec": 2.0,
+                    "duration_sec": 2.5,
+                },
+            )
+        )
+        assert len(m_a) == FRAME_BYTE_LEN
+        assert sum(_px(m_a, 12 + idx * 3, 2)) > 0  # active pagination pip lit
+        assert sum(_px(m_a, 1, 30)) > 0  # countdown bar lit
+        if mode_name in ("VISUALIZER_ONLY", "PIXEL_ART"):
+            assert m_a != m_b
+
     setup_buf = bytes(disp.render_setup_screen("YTM-Matrix-ABCD", "192.168.4.1", t_sec=0.5))
     assert len(setup_buf) == FRAME_BYTE_LEN
     assert any(b > 0 for b in setup_buf)
+
+    wifi_0 = bytes(disp.render_wifi_status_screen(1, 3, t_sec=0.0, brightness=1.0))
+    wifi_1 = bytes(disp.render_wifi_status_screen(1, 3, t_sec=0.75, brightness=1.0))
+    assert len(wifi_0) == FRAME_BYTE_LEN
+    assert any(b > 0 for b in wifi_0)
+    assert wifi_0 != wifi_1  # animated radar arcs advance over time

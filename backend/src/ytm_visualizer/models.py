@@ -46,6 +46,7 @@ class PlayerState(str, Enum):
 
 class DisplayMode(str, Enum):
     VISUALIZER = "VISUALIZER"
+    VISUALIZER_ONLY = "VISUALIZER_ONLY"
     PIXEL_ART = "PIXEL_ART"
 
 
@@ -88,12 +89,13 @@ class AudioMode(str, Enum):
 
 
 class SpeakerOverlay(BaseModel):
-    """Temporary full-screen speaker or theme OSD triggered by hardware buttons or web UI."""
+    """Temporary full-screen speaker, theme, or mode OSD triggered by buttons or web UI."""
 
     active: bool = True
     overlay_type: str = "speaker"
     speaker_name: str = ""
     theme: str | None = None
+    mode: str | None = None
     is_group: bool = False
     index: int = 0
     total: int = 0

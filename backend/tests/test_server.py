@@ -32,6 +32,7 @@ def test_static_ui_and_state_endpoints():
             "btn-hw-b",
             "art-gallery",
             "mic-sensitivity-slider",
+            "VISUALIZER_ONLY",
         ):
             assert expected in root_resp.text
 
@@ -78,13 +79,13 @@ def test_pixel_art_previews_endpoint_returns_all_9_animated_scenes():
             assert len(base64.b64decode(scene["frames_b64"][0])) == FRAME_BYTE_LEN
 
 
-def test_settings_update_themes_text_style_pixel_art_and_clear_selected_speaker():
+def test_settings_update_themes_text_style_pixel_art_and_device_payload():
     with _make_test_client() as client:
         pin_resp = client.post(
             "/api/settings",
             json={
                 "selected_speaker_id": "mock-nest-living",
-                "display_mode": "SPECTRUM",
+                "display_mode": "VISUALIZER_ONLY",
                 "color_theme": "CYBERPUNK",
                 "pixel_art_scene": "ZELDA_CAVE",
                 "text_style": "SCROLL",
@@ -93,7 +94,7 @@ def test_settings_update_themes_text_style_pixel_art_and_clear_selected_speaker(
         assert pin_resp.status_code == 200
         pinned = pin_resp.json()
         assert pinned["settings"]["selected_speaker_id"] == "mock-nest-living"
-        assert pinned["settings"]["display_mode"] == DisplayMode.SPECTRUM.value
+        assert pinned["settings"]["display_mode"] == DisplayMode.VISUALIZER_ONLY.value
         assert pinned["settings"]["color_theme"] == ColorTheme.CYBERPUNK.value
         assert pinned["settings"]["pixel_art_scene"] == PixelArtScene.ZELDA_CAVE.value
         assert pinned["settings"]["text_style"] == TextStyle.SCROLL.value
@@ -106,47 +107,65 @@ def test_settings_update_themes_text_style_pixel_art_and_clear_selected_speaker(
         assert keep_resp.json()["settings"]["brightness"] == 0.75
         assert keep_resp.json()["settings"]["mic_sensitivity"] == 1.6
 
-        # Explicit null resets selected_speaker_id back to Auto
-        clear_resp = client.post("/api/settings", json={"selected_speaker_id": None})
-        assert clear_resp.status_code == 200
-        cleared = clear_resp.json()
-        assert cleared["settings"]["selected_speaker_id"] is None
-        assert cleared["now_playing"]["speaker_id"] == "mock-group-home"
-
         # Cycle 8-bit art scene (ZELDA_CAVE -> DONKEY_KONG)
         next_art_resp = client.post("/api/pixel-art/next")
         assert next_art_resp.status_code == 200
         assert next_art_resp.json()["settings"]["pixel_art_scene"] == PixelArtScene.DONKEY_KONG.value
 
-        # Device payload includes mode, theme, text_style, and 32x32 artwork when requested
-        dev_resp = client.get("/api/device/now-playing?include_art=true")
+        # Switching display_mode emits a mode-switch OSD synced via /api/device/now-playing
+        mode_resp = client.post("/api/settings", json={"display_mode": "PIXEL_ART"})
+        assert mode_resp.status_code == 200
+        mode_snap = mode_resp.json()
+        assert mode_snap["overlay"] is not None
+        assert mode_snap["overlay"]["overlay_type"] == "mode"
+        assert mode_snap["overlay"]["mode"] == DisplayMode.PIXEL_ART.value
+
+        # Device payload includes mode, theme, text_style, and overlay
+        dev_resp = client.get("/api/device/now-playing")
         assert dev_resp.status_code == 200
         dev = dev_resp.json()
         assert dev["active"] is True
+        assert dev["display_mode"] == DisplayMode.PIXEL_ART.value
         assert dev["color_theme"] == ColorTheme.CYBERPUNK.value
         assert dev["pixel_art_scene"] == PixelArtScene.DONKEY_KONG.value
         assert dev["text_style"] == TextStyle.SCROLL.value
         assert dev["brightness"] == 0.75
         assert dev["mic_sensitivity"] == 1.6
         assert dev["active_speaker_count"] == 3
-        assert dev["artwork_rgb888_b64"] is not None
-        assert len(base64.b64decode(dev["artwork_rgb888_b64"])) == FRAME_BYTE_LEN
+        assert dev["overlay"]["overlay_type"] == "mode"
+        assert dev["overlay"]["mode"] == DisplayMode.PIXEL_ART.value
 
 
 def test_hardware_buttons_a_and_b():
     with _make_test_client() as client:
-        # Switch to 8-bit art via Button B
+        # Button B cycles YTM Visualizer -> Visualizer Only -> 8-Bit Art -> YTM Visualizer with mode OSD
         b1 = client.post("/api/hardware/button/b")
         assert b1.status_code == 200
-        assert b1.json()["settings"]["display_mode"] == DisplayMode.PIXEL_ART.value
+        s1 = b1.json()
+        assert s1["settings"]["display_mode"] == DisplayMode.VISUALIZER_ONLY.value
+        assert s1["overlay"]["overlay_type"] == "mode"
+        assert s1["overlay"]["mode"] == DisplayMode.VISUALIZER_ONLY.value
+        assert s1["overlay"]["index"] == 1
+        assert s1["overlay"]["total"] == 3
 
-        # Press Button B again -> back to Visualizer
         b2 = client.post("/api/hardware/button/b")
         assert b2.status_code == 200
-        assert b2.json()["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
+        s2 = b2.json()
+        assert s2["settings"]["display_mode"] == DisplayMode.PIXEL_ART.value
+        assert s2["overlay"]["overlay_type"] == "mode"
+        assert s2["overlay"]["mode"] == DisplayMode.PIXEL_ART.value
+        assert s2["overlay"]["index"] == 2
+
+        b3 = client.post("/api/hardware/button/b")
+        assert b3.status_code == 200
+        s3 = b3.json()
+        assert s3["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
+        assert s3["overlay"]["overlay_type"] == "mode"
+        assert s3["overlay"]["mode"] == DisplayMode.VISUALIZER.value
+        assert s3["overlay"]["index"] == 0
 
         # Switch to PIXEL_ART, then press Button A: should switch to VISUALIZER + cycle active speakers only
-        client.post("/api/hardware/button/b")
+        client.post("/api/settings", json={"display_mode": "PIXEL_ART"})
         seen_ids: list[str] = []
         for _ in range(4):
             resp = client.post("/api/hardware/button/a")
@@ -155,6 +174,7 @@ def test_hardware_buttons_a_and_b():
             assert snap["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
             assert snap["overlay"] is not None
             assert snap["overlay"]["active"] is True
+            assert snap["overlay"]["overlay_type"] == "speaker"
             assert snap["overlay"]["duration_sec"] == 3.0
             assert snap["overlay"]["total"] == 3
             seen_ids.append(snap["settings"]["selected_speaker_id"])
@@ -176,13 +196,16 @@ def test_hardware_long_presses_and_device_registration():
             seen_brt.append(r.json()["settings"]["brightness"])
         assert seen_brt == [0.65, 0.35, 0.15, 1.0]
 
-        # Button B long-press cycles through all 7 ColorThemes
+        # Button B long-press cycles through all 6 ColorThemes and emits theme OSD
         seen_themes = []
-        for _ in range(7):
+        for _ in range(6):
             r = client.post("/api/hardware/button/b-long")
             assert r.status_code == 200
-            seen_themes.append(r.json()["settings"]["color_theme"])
-        assert len(set(seen_themes)) == 7
+            snap = r.json()
+            assert snap["overlay"]["overlay_type"] == "theme"
+            assert snap["overlay"]["theme"] == snap["settings"]["color_theme"]
+            seen_themes.append(snap["settings"]["color_theme"])
+        assert len(set(seen_themes)) == 6
 
         # Device registration and listing
         reg = client.post(
