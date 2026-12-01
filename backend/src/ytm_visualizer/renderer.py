@@ -1,98 +1,83 @@
-"""Pure-Python 32x32 RGB LED matrix framebuffer renderer, pixel font, and audio engine."""
+"""Software 32x32 RGB888 LED matrix renderer and simulated audio engine."""
 
 from __future__ import annotations
 
-import colorsys
 import math
-import time
+from dataclasses import dataclass, field
 
-from .artwork import ArtworkResult
-from .models import (
-    AudioMode,
-    ColorTheme,
-    DisplayMode,
-    NowPlaying,
-    PixelArtScene,
-    PlayerState,
-    SpeakerOverlay,
-    TextStyle,
-)
+from .artwork import get_theme_palette, hsv_to_rgb
+from .models import ColorPalette, ColorTheme, DisplayMode, NowPlaying, PixelArtScene, PlayerState, SpeakerOverlay, TextStyle
 from .pixel_art import render_pixel_art
 
 MATRIX_WIDTH = 32
 MATRIX_HEIGHT = 32
 FRAME_BYTE_LEN = MATRIX_WIDTH * MATRIX_HEIGHT * 3
 
-# 3x5 bitmap font (each row is 3 bits wide)
-FONT_3X5: dict[str, list[str]] = {
-    "A": ["010", "101", "111", "101", "101"],
-    "B": ["110", "101", "110", "101", "110"],
-    "C": ["011", "100", "100", "100", "011"],
-    "D": ["110", "101", "101", "101", "110"],
-    "E": ["111", "100", "110", "100", "111"],
-    "F": ["111", "100", "110", "100", "100"],
-    "G": ["011", "100", "101", "101", "011"],
-    "H": ["101", "101", "111", "101", "101"],
-    "I": ["111", "010", "010", "010", "111"],
-    "J": ["001", "001", "001", "101", "010"],
-    "K": ["101", "101", "110", "101", "101"],
-    "L": ["100", "100", "100", "100", "111"],
-    "M": ["101", "111", "111", "101", "101"],
-    "N": ["101", "111", "111", "111", "101"],
-    "O": ["010", "101", "101", "101", "010"],
-    "P": ["110", "101", "110", "100", "100"],
-    "Q": ["010", "101", "101", "111", "011"],
-    "R": ["110", "101", "110", "101", "101"],
-    "S": ["011", "100", "010", "001", "110"],
-    "T": ["111", "010", "010", "010", "010"],
-    "U": ["101", "101", "101", "101", "111"],
-    "V": ["101", "101", "101", "101", "010"],
-    "W": ["101", "101", "111", "111", "101"],
-    "X": ["101", "101", "010", "101", "101"],
-    "Y": ["101", "101", "010", "010", "010"],
-    "Z": ["111", "001", "010", "100", "111"],
-    "0": ["111", "101", "101", "101", "111"],
-    "1": ["010", "110", "010", "010", "111"],
-    "2": ["110", "001", "010", "100", "111"],
-    "3": ["110", "001", "010", "001", "110"],
-    "4": ["101", "101", "111", "001", "001"],
-    "5": ["111", "100", "110", "001", "110"],
-    "6": ["011", "100", "111", "101", "111"],
-    "7": ["111", "001", "010", "010", "010"],
-    "8": ["111", "101", "111", "101", "111"],
-    "9": ["111", "101", "111", "001", "110"],
-    " ": ["000", "000", "000", "000", "000"],
-    "-": ["000", "000", "111", "000", "000"],
-    ":": ["000", "010", "000", "010", "000"],
-    ".": ["000", "000", "000", "000", "010"],
-    ",": ["000", "000", "000", "010", "100"],
-    "/": ["001", "001", "010", "100", "100"],
-    "!": ["010", "010", "010", "000", "010"],
-    "?": ["110", "001", "010", "000", "010"],
-    "&": ["010", "101", "010", "101", "011"],
-    "'": ["010", "010", "000", "000", "000"],
-    "(": ["001", "010", "010", "010", "001"],
-    ")": ["100", "010", "010", "010", "100"],
-    "+": ["000", "010", "111", "010", "000"],
-    "[": ["011", "010", "010", "010", "011"],
-    "]": ["110", "010", "010", "010", "110"],
-    "#": ["101", "111", "101", "111", "101"],
-    "•": ["000", "010", "111", "010", "000"],
+FONT_3X5: dict[str, tuple[str, ...]] = {
+    "A": ("010", "101", "111", "101", "101"),
+    "B": ("110", "101", "110", "101", "110"),
+    "C": ("011", "100", "100", "100", "011"),
+    "D": ("110", "101", "101", "101", "110"),
+    "E": ("111", "100", "110", "100", "111"),
+    "F": ("111", "100", "110", "100", "100"),
+    "G": ("011", "100", "101", "101", "011"),
+    "H": ("101", "101", "111", "101", "101"),
+    "I": ("111", "010", "010", "010", "111"),
+    "J": ("001", "001", "001", "101", "010"),
+    "K": ("101", "101", "110", "101", "101"),
+    "L": ("100", "100", "100", "100", "111"),
+    "M": ("101", "111", "111", "101", "101"),
+    "N": ("101", "111", "111", "111", "101"),
+    "O": ("010", "101", "101", "101", "010"),
+    "P": ("110", "101", "110", "100", "100"),
+    "Q": ("010", "101", "101", "111", "011"),
+    "R": ("110", "101", "110", "101", "101"),
+    "S": ("011", "100", "010", "001", "110"),
+    "T": ("111", "010", "010", "010", "010"),
+    "U": ("101", "101", "101", "101", "111"),
+    "V": ("101", "101", "101", "101", "010"),
+    "W": ("101", "101", "111", "111", "101"),
+    "X": ("101", "101", "010", "101", "101"),
+    "Y": ("101", "101", "010", "010", "010"),
+    "Z": ("111", "001", "010", "100", "111"),
+    "0": ("111", "101", "101", "101", "111"),
+    "1": ("010", "110", "010", "010", "111"),
+    "2": ("110", "001", "010", "100", "111"),
+    "3": ("110", "001", "010", "001", "110"),
+    "4": ("101", "101", "111", "001", "001"),
+    "5": ("111", "100", "110", "001", "110"),
+    "6": ("011", "100", "111", "101", "111"),
+    "7": ("111", "001", "010", "010", "010"),
+    "8": ("111", "101", "111", "101", "111"),
+    "9": ("111", "101", "111", "001", "110"),
+    " ": ("000", "000", "000", "000", "000"),
+    "-": ("000", "000", "111", "000", "000"),
+    "_": ("000", "000", "000", "000", "111"),
+    ":": ("000", "010", "000", "010", "000"),
+    ".": ("000", "000", "000", "000", "010"),
+    ",": ("000", "000", "000", "010", "100"),
+    "/": ("001", "001", "010", "100", "100"),
+    "!": ("010", "010", "010", "000", "010"),
+    "?": ("110", "001", "010", "000", "010"),
+    "&": ("010", "101", "010", "101", "011"),
+    "'": ("010", "010", "000", "000", "000"),
+    "(": ("001", "010", "010", "010", "001"),
+    ")": ("100", "010", "010", "010", "100"),
+    "+": ("000", "010", "111", "010", "000"),
+    "[": ("011", "010", "010", "010", "011"),
+    "]": ("110", "010", "010", "010", "110"),
+    "#": ("101", "111", "101", "111", "101"),
+    "%": ("101", "001", "010", "100", "101"),
+    "•": ("000", "010", "111", "010", "000"),
 }
 
 
-def _clamp8(v: float) -> int:
-    if v <= 0:
-        return 0
-    if v >= 255:
-        return 255
-    return int(v)
+def _clamp8(val: float) -> int:
+    return max(0, min(255, int(val)))
 
 
 def _lerp_rgb(
-    c1: tuple[int, int, int],
-    c2: tuple[int, int, int],
-    t: float,
+    c1: tuple[int, int, int], c2: tuple[int, int, int], t: float
 ) -> tuple[int, int, int]:
     t = max(0.0, min(1.0, t))
     return (
@@ -102,11 +87,7 @@ def _lerp_rgb(
     )
 
 
-def wrap_text_3x5(
-    text: str,
-    max_chars: int = 8,
-    max_lines: int | None = 3,
-) -> list[str]:
+def wrap_text_3x5(text: str, max_chars: int = 8, max_lines: int | None = 3) -> list[str]:
     """Wrap text cleanly into lines of <= max_chars for static 3x5 LED display."""
     clean = " ".join((text or "").strip().upper().split())
     if not clean:
@@ -118,7 +99,6 @@ def wrap_text_3x5(
         if len(word) <= max_chars:
             tokens.append(word)
         else:
-            # Split long words into balanced chunks (avoid 1-char trailing orphan)
             n_chunks = (len(word) + max_chars - 1) // max_chars
             chunk_len = (len(word) + n_chunks - 1) // n_chunks
             for i in range(0, len(word), chunk_len):
@@ -143,25 +123,27 @@ def wrap_text_3x5(
 
 
 class Matrix32Canvas:
-    """32x32 RGB888 software framebuffer."""
+    """Reusable 32x32 RGB888 software framebuffer."""
 
     def __init__(self, fill: tuple[int, int, int] = (0, 0, 0)) -> None:
         self.buf = bytearray(FRAME_BYTE_LEN)
         if fill != (0, 0, 0):
-            r, g, b = fill
-            for i in range(0, FRAME_BYTE_LEN, 3):
-                self.buf[i] = r
-                self.buf[i + 1] = g
-                self.buf[i + 2] = b
+            self.clear(fill)
+
+    def clear(self, fill: tuple[int, int, int] = (0, 0, 0)) -> None:
+        if fill == (0, 0, 0):
+            self.buf[:] = b"\x00" * FRAME_BYTE_LEN
+            return
+        r, g, b = fill
+        row = bytes((_clamp8(r), _clamp8(g), _clamp8(b))) * MATRIX_WIDTH
+        for y in range(MATRIX_HEIGHT):
+            start = y * MATRIX_WIDTH * 3
+            self.buf[start : start + len(row)] = row
 
     def set_pixel(
-        self,
-        x: int,
-        y: int,
-        rgb: tuple[int, int, int],
-        alpha: float = 1.0,
+        self, x: int, y: int, rgb: tuple[int, int, int], alpha: float = 1.0
     ) -> None:
-        if not (0 <= x < MATRIX_WIDTH and 0 <= y < MATRIX_HEIGHT):
+        if x < 0 or x >= MATRIX_WIDTH or y < 0 or y >= MATRIX_HEIGHT:
             return
         idx = (y * MATRIX_WIDTH + x) * 3
         if alpha >= 0.999:
@@ -177,37 +159,37 @@ class Matrix32Canvas:
         self.buf[idx + 2] = _clamp8(self.buf[idx + 2] * inv + rgb[2] * alpha)
 
     def fill_rect(
-        self,
-        x: int,
-        y: int,
-        w: int,
-        h: int,
-        rgb: tuple[int, int, int],
-        alpha: float = 1.0,
+        self, x: int, y: int, w: int, h: int, rgb: tuple[int, int, int], alpha: float = 1.0
     ) -> None:
-        for py in range(max(0, y), min(MATRIX_HEIGHT, y + h)):
-            for px in range(max(0, x), min(MATRIX_WIDTH, x + w)):
+        x0 = max(0, x)
+        y0 = max(0, y)
+        x1 = min(MATRIX_WIDTH, x + w)
+        y1 = min(MATRIX_HEIGHT, y + h)
+        if x0 >= x1 or y0 >= y1 or alpha <= 0.0:
+            return
+        if alpha >= 0.999:
+            row = bytes((_clamp8(rgb[0]), _clamp8(rgb[1]), _clamp8(rgb[2]))) * (x1 - x0)
+            for py in range(y0, y1):
+                start = (py * MATRIX_WIDTH + x0) * 3
+                self.buf[start : start + len(row)] = row
+            return
+        for py in range(y0, y1):
+            for px in range(x0, x1):
                 self.set_pixel(px, py, rgb, alpha=alpha)
 
     def blit_rgb(
-        self,
-        rgb_bytes: bytes,
-        src_w: int,
-        src_h: int,
-        dx: int,
-        dy: int,
-        scale: float = 1.0,
+        self, rgb_bytes: bytes, src_w: int, src_h: int, dx: int, dy: int, scale: float = 1.0
     ) -> None:
         expected = src_w * src_h * 3
         if len(rgb_bytes) < expected:
             return
         for sy in range(src_h):
             ty = dy + sy
-            if not (0 <= ty < MATRIX_HEIGHT):
+            if ty < 0 or ty >= MATRIX_HEIGHT:
                 continue
             for sx in range(src_w):
                 tx = dx + sx
-                if not (0 <= tx < MATRIX_WIDTH):
+                if tx < 0 or tx >= MATRIX_WIDTH:
                     continue
                 sidx = (sy * src_w + sx) * 3
                 didx = (ty * MATRIX_WIDTH + tx) * 3
@@ -239,7 +221,7 @@ class Matrix32Canvas:
             glyph = FONT_3X5.get(ch, FONT_3X5[" "])
             for row_idx, row in enumerate(glyph):
                 py = y + row_idx
-                if not (0 <= py < MATRIX_HEIGHT):
+                if py < 0 or py >= MATRIX_HEIGHT:
                     continue
                 for col_idx, bit in enumerate(row):
                     if bit != "1":
@@ -305,175 +287,152 @@ class Matrix32Canvas:
             shadow=shadow,
         )
 
-    def apply_brightness(self, factor: float) -> bytes:
-        factor = max(0.05, min(1.0, factor))
-        if factor < 0.999:
-            for i in range(FRAME_BYTE_LEN):
-                self.buf[i] = _clamp8(self.buf[i] * factor)
-        return bytes(self.buf)
+    def to_rgb_bytes(self, brightness: float = 1.0) -> bytes:
+        factor = max(0.05, min(1.0, float(brightness)))
+        if factor >= 0.999:
+            return bytes(self.buf)
+        out = bytearray(FRAME_BYTE_LEN)
+        for i in range(FRAME_BYTE_LEN):
+            out[i] = _clamp8(self.buf[i] * factor)
+        return bytes(out)
 
 
+@dataclass
 class SimulatedAudioEngine:
-    """Generates smooth 16-band spectrum + peak hold values from simulated beat or live mic FFT."""
+    """Smooth 16-band spectrum analyzer generator for live/mock playback & idle breathing."""
 
-    NUM_BANDS = 16
+    bands: list[float] = field(default_factory=lambda: [0.0] * 16)
+    peaks: list[float] = field(default_factory=lambda: [0.0] * 16)
+    _external_bands: list[float] | None = None
+    _last_t: float | None = None
 
-    def __init__(self) -> None:
-        self._bands = [0.0] * self.NUM_BANDS
-        self._peaks = [0.0] * self.NUM_BANDS
-        self._external_bands = [0.0] * self.NUM_BANDS
-        self._external_ts = 0.0
-        self._last_update = time.monotonic()
-
-    def set_external_bands(self, bands: list[float]) -> None:
-        cleaned = [max(0.0, min(1.0, float(v))) for v in bands[: self.NUM_BANDS]]
-        while len(cleaned) < self.NUM_BANDS:
+    def set_external_bands(self, new_bands: list[float]) -> None:
+        cleaned = [max(0.0, min(1.0, float(v))) for v in new_bands[:16]]
+        while len(cleaned) < 16:
             cleaned.append(0.0)
         self._external_bands = cleaned
-        self._external_ts = time.monotonic()
 
     def step(
-        self,
-        player_state: PlayerState,
-        audio_mode: AudioMode,
-        t_sec: float,
+        self, player_state: PlayerState, audio_mode: str, t_sec: float
     ) -> tuple[list[float], list[float]]:
-        now = time.monotonic()
-        dt = max(0.005, min(0.15, now - self._last_update))
-        self._last_update = now
+        dt = 0.04 if self._last_t is None else max(0.005, min(0.25, t_sec - self._last_t))
+        self._last_t = t_sec
 
-        targets = [0.0] * self.NUM_BANDS
-        if audio_mode == AudioMode.OFF:
-            pass
-        elif audio_mode == AudioMode.MIC:
-            # Decay gracefully if browser mic stream paused
-            if now - self._external_ts < 0.8:
-                targets = list(self._external_bands)
+        if audio_mode == "OFF":
+            targets = [0.0] * 16
+        elif audio_mode == "MIC" and self._external_bands is not None:
+            targets = list(self._external_bands)
         elif player_state == PlayerState.PLAYING:
-            # Synthesize believable bass kick + midrange melody + sparkling highs
-            beat_phase = (t_sec * 2.15) % 1.0
-            kick = math.exp(-beat_phase * 5.2)
-            snare_phase = ((t_sec * 2.15) + 0.5) % 1.0
-            snare = math.exp(-snare_phase * 7.0) * 0.75
-            for i in range(self.NUM_BANDS):
-                freq_norm = i / (self.NUM_BANDS - 1)
-                bass_weight = max(0.0, 1.0 - freq_norm * 2.1)
-                mid_weight = math.exp(-((freq_norm - 0.45) ** 2) / 0.08)
-                high_weight = max(0.0, (freq_norm - 0.52) * 1.9)
-
-                ripple = 0.5 + 0.5 * math.sin(t_sec * (4.2 + i * 0.65) + i * 0.9)
-                shimmer = 0.5 + 0.5 * math.cos(t_sec * (7.5 + i * 0.4) - i * 1.3)
-                level = (
-                    0.12
-                    + bass_weight * (0.68 * kick + 0.22 * ripple)
-                    + mid_weight * (0.45 * snare + 0.42 * ripple)
-                    + high_weight * (0.58 * shimmer * (0.4 + 0.6 * snare))
-                )
-                targets[i] = max(0.05, min(1.0, level))
+            beat = 0.5 + 0.5 * math.sin(t_sec * 2.0 * math.pi * 1.9)
+            sub_beat = 0.5 + 0.5 * math.sin(t_sec * 2.0 * math.pi * 3.8 + 0.7)
+            targets = []
+            for i in range(16):
+                norm = i / 15.0
+                envelope = math.sin(norm * math.pi) * 0.65 + 0.25 * (1.0 - norm * 0.4)
+                wave1 = 0.5 + 0.5 * math.sin(t_sec * (3.2 + i * 0.55) + i * 0.65)
+                wave2 = 0.5 + 0.5 * math.cos(t_sec * (1.7 + (15 - i) * 0.35) - i * 0.4)
+                bass_boost = (beat**1.6) * 0.42 if i < 4 else (sub_beat**1.4) * 0.14
+                val = envelope * (0.22 + 0.52 * wave1 + 0.26 * wave2) + bass_boost
+                targets.append(max(0.06, min(1.0, val)))
         elif player_state == PlayerState.BUFFERING:
-            for i in range(self.NUM_BANDS):
-                targets[i] = 0.15 + 0.15 * (0.5 + 0.5 * math.sin(t_sec * 6.0 - i * 0.45))
+            targets = [
+                0.15 + 0.25 * (0.5 + 0.5 * math.sin(t_sec * 5.0 - i * 0.45))
+                for i in range(16)
+            ]
+        else:
+            targets = [0.0] * 16
 
         attack = min(1.0, dt * 18.0)
-        decay = min(1.0, dt * 7.5)
+        release = min(1.0, dt * 7.5)
         peak_fall = dt * 0.55
 
-        for i in range(self.NUM_BANDS):
-            cur = self._bands[i]
+        for i in range(16):
+            cur = self.bands[i]
             tgt = targets[i]
-            rate = attack if tgt > cur else decay
-            self._bands[i] = cur + (tgt - cur) * rate
-            if self._bands[i] >= self._peaks[i]:
-                self._peaks[i] = self._bands[i]
-            else:
-                self._peaks[i] = max(0.0, self._peaks[i] - peak_fall)
+            rate = attack if tgt > cur else release
+            nxt = cur + (tgt - cur) * rate
+            if nxt < 0.004 and tgt == 0.0:
+                nxt = 0.0
+            self.bands[i] = nxt
 
-        return list(self._bands), list(self._peaks)
+            if nxt >= self.peaks[i]:
+                self.peaks[i] = nxt
+            else:
+                self.peaks[i] = max(nxt, self.peaks[i] - peak_fall)
+
+        return list(self.bands), list(self.peaks)
 
 
 class MatrixRenderer:
-    """Renders NowPlaying, 8-bit pixel art, speaker OSD, and 16-band spectrum to 32x32 RGB888."""
+    """Renders NowPlaying + audio bands into a 32x32 RGB888 byte buffer."""
 
-    def render(
-        self,
-        now_playing: NowPlaying,
-        artwork: ArtworkResult | None,
-        bands: list[float],
-        peaks: list[float] | None,
-        mode: DisplayMode,
-        color_theme: ColorTheme,
-        pixel_art_scene: PixelArtScene,
-        overlay: SpeakerOverlay | None,
-        t_sec: float,
-        brightness: float = 1.0,
-        text_style: TextStyle = TextStyle.STATIC,
-    ) -> bytes:
-        canvas = Matrix32Canvas()
-
-        if overlay is not None and overlay.active:
-            self._render_speaker_overlay(canvas, overlay, t_sec)
-            return canvas.apply_brightness(brightness)
-
-        if mode == DisplayMode.PIXEL_ART or not now_playing.active:
-            render_pixel_art(canvas, pixel_art_scene, t_sec)
-            return canvas.apply_brightness(brightness)
-
-        peak_vals = peaks if peaks is not None else bands
-
-        if mode == DisplayMode.ARTWORK:
-            self._render_artwork_mode(canvas, now_playing, artwork)
-        elif mode == DisplayMode.SPECTRUM:
-            self._render_spectrum_mode(
-                canvas, now_playing, bands, peak_vals, color_theme, text_style, t_sec
-            )
-        else:
-            self._render_visualizer_mode(
-                canvas, now_playing, bands, peak_vals, color_theme, text_style, t_sec
-            )
-
-        return canvas.apply_brightness(brightness)
+    def __init__(self) -> None:
+        self.canvas = Matrix32Canvas()
 
     def _draw_corner_brackets(
-        self,
-        canvas: Matrix32Canvas,
-        tl_br: tuple[int, int, int],
-        tr_bl: tuple[int, int, int],
+        self, tl_br: tuple[int, int, int], tr_bl: tuple[int, int, int]
     ) -> None:
-        # Top-left & Bottom-right L-brackets
-        canvas.fill_rect(0, 0, 4, 1, tl_br)
-        canvas.fill_rect(0, 0, 1, 4, tl_br)
-        canvas.fill_rect(28, 28, 4, 1, tl_br)
-        canvas.fill_rect(31, 25, 1, 4, tl_br)
-        # Top-right & Bottom-left L-brackets
-        canvas.fill_rect(28, 0, 4, 1, tr_bl)
-        canvas.fill_rect(31, 0, 1, 4, tr_bl)
-        canvas.fill_rect(0, 28, 4, 1, tr_bl)
-        canvas.fill_rect(0, 25, 1, 4, tr_bl)
+        c = self.canvas
+        c.fill_rect(0, 0, 4, 1, tl_br)
+        c.fill_rect(0, 0, 1, 4, tl_br)
+        c.fill_rect(28, 28, 4, 1, tl_br)
+        c.fill_rect(31, 25, 1, 4, tl_br)
+        c.fill_rect(28, 0, 4, 1, tr_bl)
+        c.fill_rect(31, 0, 1, 4, tr_bl)
+        c.fill_rect(0, 28, 4, 1, tr_bl)
+        c.fill_rect(0, 25, 1, 4, tr_bl)
 
-    def _render_speaker_overlay(
-        self,
-        canvas: Matrix32Canvas,
-        overlay: SpeakerOverlay,
-        t_sec: float,
+    def _draw_countdown_bar(
+        self, remaining_sec: float, duration_sec: float, color: tuple[int, int, int]
     ) -> None:
-        # 100% static full-screen speaker confirmation OSD (no scrolling!)
+        c = self.canvas
+        dur = max(0.1, float(duration_sec or 1.0))
+        ratio = max(0.0, min(1.0, float(remaining_sec or 0.0) / dur))
+        filled = max(1, int(round(ratio * MATRIX_WIDTH))) if ratio > 0.0 else 0
+        c.fill_rect(0, 30, MATRIX_WIDTH, 2, (16, 20, 30))
+        if filled > 0:
+            c.fill_rect(0, 30, filled, 2, color)
+
+    def _render_overlay(self, overlay: SpeakerOverlay, t_sec: float) -> None:
+        c = self.canvas
+        if getattr(overlay, "overlay_type", "speaker") == "theme" and getattr(overlay, "theme", None):
+            theme = str(overlay.theme).upper()
+            pal = get_theme_palette(ColorTheme(theme) if theme in ColorTheme.__members__ else ColorTheme.RAINBOW)
+            p, s, a = pal.primary.as_tuple(), pal.secondary.as_tuple(), pal.accent.as_tuple()
+            self._draw_corner_brackets(p, s)
+            lines = wrap_text_3x5(theme.replace("_", " "), max_chars=8, max_lines=2) or [theme[:8]]
+            if len(lines) == 1:
+                c.draw_centered_text(lines[0], 7, p)
+            else:
+                c.draw_centered_text(lines[0], 4, p)
+                c.draw_centered_text(lines[1], 10, s)
+            if theme == "RAINBOW":
+                for x in range(4, 28):
+                    c.fill_rect(x, 19, 1, 4, hsv_to_rgb((x - 4) / 24.0 * 0.85, 1.0, 1.0))
+            else:
+                c.fill_rect(4, 19, 8, 4, p)
+                c.fill_rect(12, 19, 8, 4, s)
+                c.fill_rect(20, 19, 8, 4, a)
+            self._draw_countdown_bar(overlay.remaining_sec, overlay.duration_sec, p)
+            return
+
         pulse = 0.8 + 0.2 * math.sin(t_sec * 6.0)
+
         if overlay.message:
             amber = (_clamp8(255 * pulse), _clamp8(155 * pulse), 28)
-            self._draw_corner_brackets(canvas, amber, (255, 72, 64))
+            self._draw_corner_brackets(amber, (255, 72, 64))
             lines = wrap_text_3x5(f"{overlay.message} SPEAKERS", max_chars=8, max_lines=3)
             line_h = 6
             total_h = len(lines) * line_h - 1
             start_y = max(5, (28 - total_h) // 2)
             for idx, line in enumerate(lines):
                 col = amber if idx == 0 else (235, 240, 255)
-                canvas.draw_centered_text(line, start_y + idx * line_h, col)
+                c.draw_centered_text(line, start_y + idx * line_h, col)
         else:
             cyan = (_clamp8(15 * pulse), _clamp8(235 * pulse), 255)
             magenta = (255, _clamp8(42 * pulse), _clamp8(168 * pulse))
-            self._draw_corner_brackets(canvas, cyan, magenta if overlay.is_group else cyan)
+            self._draw_corner_brackets(cyan, magenta if overlay.is_group else cyan)
 
-            # Top-center pagination pips across active speakers
             total = min(7, max(1, overlay.total))
             active_dot = overlay.index % total if overlay.total > 0 else 0
             pips_w = total * 3 - 1
@@ -484,9 +443,8 @@ class MatrixRenderer:
                     dot_col = magenta if overlay.is_group else (0, 245, 255)
                 else:
                     dot_col = (44, 52, 72)
-                canvas.fill_rect(dx, 2, 2, 2, dot_col)
+                c.fill_rect(dx, 2, 2, 2, dot_col)
 
-            # Wrapped static speaker name centered across full screen
             lines = wrap_text_3x5(overlay.speaker_name or "SPEAKER", max_chars=8, max_lines=3)
             if not lines:
                 lines = ["SPEAKER"]
@@ -495,32 +453,28 @@ class MatrixRenderer:
             start_y = 5 + max(0, (22 - block_h) // 2)
             for idx, line in enumerate(lines):
                 col = (255, 255, 255) if idx == 0 else (140, 245, 255)
-                canvas.draw_centered_text(line, start_y + idx * line_step, col)
+                c.draw_centered_text(line, start_y + idx * line_step, col)
 
-        # Glowing bottom countdown bar showing when OSD settles back to visualizer
-        dur = max(0.1, overlay.duration_sec)
-        ratio = max(0.0, min(1.0, overlay.remaining_sec / dur))
-        filled = max(1, int(round(ratio * MATRIX_WIDTH))) if ratio > 0 else 0
-        canvas.fill_rect(0, 30, MATRIX_WIDTH, 2, (16, 20, 30))
-        if filled > 0:
-            bar_col = (255, 64, 168) if overlay.is_group else (0, 235, 255)
-            canvas.fill_rect(0, 30, filled, 2, bar_col)
+        bar_col = (255, 64, 168) if overlay.is_group else (0, 235, 255)
+        self._draw_countdown_bar(overlay.remaining_sec, overlay.duration_sec, bar_col)
 
-    def _draw_progress_bar(self, canvas: Matrix32Canvas, now_playing: NowPlaying) -> None:
-        primary = now_playing.palette.primary.as_tuple()
-        accent = now_playing.palette.accent.as_tuple()
-        canvas.fill_rect(0, 31, MATRIX_WIDTH, 1, (16, 18, 24))
-        duration = now_playing.duration_sec or 0.0
-        pos = now_playing.position_sec or 0.0
-        if duration > 0:
-            ratio = max(0.0, min(1.0, pos / duration))
+    def _draw_progress_bar(
+        self,
+        now_playing: NowPlaying,
+        primary: tuple[int, int, int],
+        accent: tuple[int, int, int],
+    ) -> None:
+        c = self.canvas
+        c.fill_rect(0, 31, MATRIX_WIDTH, 1, (16, 18, 24))
+        if now_playing.duration_sec and now_playing.duration_sec > 0:
+            pos = now_playing.position_sec or 0.0
+            ratio = max(0.0, min(1.0, pos / now_playing.duration_sec))
             filled = max(1, int(round(ratio * MATRIX_WIDTH)))
-            canvas.fill_rect(0, 31, filled, 1, primary)
-            canvas.set_pixel(min(MATRIX_WIDTH - 1, filled - 1), 31, accent)
+            c.fill_rect(0, 31, filled, 1, primary)
+            c.set_pixel(min(MATRIX_WIDTH - 1, filled - 1), 31, accent)
 
     def _draw_spectrum_bars(
         self,
-        canvas: Matrix32Canvas,
         bands: list[float],
         peaks: list[float],
         top_y: int,
@@ -530,6 +484,7 @@ class MatrixRenderer:
         accent: tuple[int, int, int],
         rainbow: bool = False,
     ) -> None:
+        c = self.canvas
         max_h = max(1, bottom_y - top_y + 1)
         for i in range(16):
             val = max(0.0, min(1.0, bands[i] if i < len(bands) else 0.0))
@@ -542,38 +497,32 @@ class MatrixRenderer:
                 py = bottom_y - row_offset
                 grad = row_offset / max(1, max_h - 1)
                 if rainbow:
-                    v = 0.65 + 0.35 * grad
-                    r_f, g_f, b_f = colorsys.hsv_to_rgb(band_hue, 1.0, v)
-                    color = (_clamp8(r_f * 255), _clamp8(g_f * 255), _clamp8(b_f * 255))
+                    color = hsv_to_rgb(band_hue, 1.0, 0.65 + 0.35 * grad)
                 else:
                     color = _lerp_rgb(secondary, primary, grad)
-                canvas.set_pixel(x0, py, color)
-                canvas.set_pixel(x0 + 1, py, color)
+                c.set_pixel(x0, py, color)
+                c.set_pixel(x0 + 1, py, color)
 
             if pk > 0.08:
                 peak_y = max(top_y, bottom_y - int(round(pk * (max_h - 1))))
                 peak_color = (255, 255, 255) if rainbow else accent
-                canvas.set_pixel(x0, peak_y, peak_color)
-                canvas.set_pixel(x0 + 1, peak_y, peak_color)
+                c.set_pixel(x0, peak_y, peak_color)
+                c.set_pixel(x0 + 1, peak_y, peak_color)
 
-    def _draw_pause_badge(self, canvas: Matrix32Canvas) -> None:
-        canvas.fill_rect(25, 1, 6, 7, (0, 0, 0), alpha=0.85)
-        canvas.fill_rect(26, 2, 1, 5, (255, 255, 255))
-        canvas.fill_rect(29, 2, 1, 5, (255, 255, 255))
+    def _draw_pause_badge(self) -> None:
+        c = self.canvas
+        c.fill_rect(25, 1, 6, 7, (0, 0, 0), alpha=0.85)
+        c.fill_rect(26, 2, 1, 5, (255, 255, 255))
+        c.fill_rect(29, 2, 1, 5, (255, 255, 255))
 
     def _draw_center_pause_icon(
-        self,
-        canvas: Matrix32Canvas,
-        center_y: int,
-        color: tuple[int, int, int],
-        t_sec: float,
+        self, center_y: int, color: tuple[int, int, int], t_sec: float
     ) -> None:
-        """Draw a pulsing centered pause icon (||) in the empty lower spectrum region."""
         pulse = 0.72 + 0.28 * math.sin(t_sec * 3.0)
         col = (_clamp8(color[0] * pulse), _clamp8(color[1] * pulse), _clamp8(color[2] * pulse))
         top_y = center_y - 3
-        canvas.fill_rect(12, top_y, 2, 7, col)
-        canvas.fill_rect(18, top_y, 2, 7, col)
+        self.canvas.fill_rect(12, top_y, 2, 7, col)
+        self.canvas.fill_rect(18, top_y, 2, 7, col)
 
     @staticmethod
     def _static_fade_alpha(local_t: float, duration: float, fade: float = 0.25) -> float:
@@ -586,23 +535,17 @@ class MatrixRenderer:
         return 1.0
 
     def _draw_static_track_cards(
-        self,
-        canvas: Matrix32Canvas,
-        title: str,
-        artist: str,
-        accent: tuple[int, int, int],
-        t_sec: float,
+        self, title: str, artist: str, accent: tuple[int, int, int], t_sec: float
     ) -> None:
+        c = self.canvas
         title_clean = " ".join((title or "YOUTUBE MUSIC").strip().upper().split())
         artist_clean = " ".join((artist or "PLAYING").strip().upper().split())
 
-        # If both fit cleanly on single lines (<= 8 chars), show both statically at once
         if len(title_clean) <= 8 and len(artist_clean) <= 8:
-            canvas.draw_centered_text(title_clean, 1, (255, 255, 255))
-            canvas.draw_centered_text(artist_clean, 7, accent)
+            c.draw_centered_text(title_clean, 1, (255, 255, 255))
+            c.draw_centered_text(artist_clean, 7, accent)
             return
 
-        # Otherwise build 2-line static flip-cards: Title card(s) then Artist card(s)
         cards: list[tuple[list[str], tuple[int, int, int], float]] = []
         title_lines = wrap_text_3x5(title_clean, max_chars=8, max_lines=4) or ["MUSIC"]
         for i in range(0, len(title_lines), 2):
@@ -625,37 +568,55 @@ class MatrixRenderer:
 
         alpha = self._static_fade_alpha(local_t, chosen_dur)
         if len(chosen_lines) == 1:
-            canvas.draw_centered_text(chosen_lines[0], 4, chosen_col, alpha=alpha)
+            c.draw_centered_text(chosen_lines[0], 4, chosen_col, alpha=alpha)
         else:
-            canvas.draw_centered_text(chosen_lines[0], 1, chosen_col, alpha=alpha)
-            canvas.draw_centered_text(chosen_lines[1], 7, chosen_col, alpha=alpha)
+            c.draw_centered_text(chosen_lines[0], 1, chosen_col, alpha=alpha)
+            c.draw_centered_text(chosen_lines[1], 7, chosen_col, alpha=alpha)
+
+    def _resolve_palette(
+        self, now_playing: NowPlaying, artwork: object | None, color_theme: ColorTheme
+    ) -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
+        art_pal = getattr(artwork, "palette", None)
+        if color_theme == ColorTheme.ARTWORK and art_pal is not None:
+            return (
+                art_pal.primary.as_tuple(),
+                art_pal.secondary.as_tuple(),
+                art_pal.accent.as_tuple(),
+            )
+        if color_theme == ColorTheme.RAINBOW and now_playing.palette is not None:
+            return (
+                now_playing.palette.primary.as_tuple(),
+                now_playing.palette.secondary.as_tuple(),
+                now_playing.palette.accent.as_tuple(),
+            )
+        resolved = get_theme_palette(color_theme, art_pal)
+        return (
+            resolved.primary.as_tuple(),
+            resolved.secondary.as_tuple(),
+            resolved.accent.as_tuple(),
+        )
 
     def _render_visualizer_mode(
         self,
-        canvas: Matrix32Canvas,
         now_playing: NowPlaying,
+        artwork: object | None,
         bands: list[float],
         peaks: list[float],
         color_theme: ColorTheme,
         text_style: TextStyle,
         t_sec: float,
     ) -> None:
-        # Pure black background with full top area for Track Title + Artist (no speaker clutter)
-        primary = now_playing.palette.primary.as_tuple()
-        secondary = now_playing.palette.secondary.as_tuple()
-        accent = now_playing.palette.accent.as_tuple()
-
+        primary, secondary, accent = self._resolve_palette(now_playing, artwork, color_theme)
         title = now_playing.title or "YOUTUBE MUSIC"
         artist = now_playing.artist or now_playing.album or "PLAYING"
 
         if text_style == TextStyle.SCROLL:
-            canvas.draw_marquee_text(title, 1, (255, 255, 255), t_sec, speed_px_per_sec=11.5)
-            canvas.draw_marquee_text(artist, 7, accent, t_sec, speed_px_per_sec=12.5)
+            self.canvas.draw_marquee_text(title, 1, (255, 255, 255), t_sec, speed_px_per_sec=11.5)
+            self.canvas.draw_marquee_text(artist, 7, accent, t_sec, speed_px_per_sec=12.5)
         else:
-            self._draw_static_track_cards(canvas, title, artist, accent, t_sec)
+            self._draw_static_track_cards(title, artist, accent, t_sec)
 
         self._draw_spectrum_bars(
-            canvas,
             bands=bands,
             peaks=peaks,
             top_y=14,
@@ -666,52 +627,32 @@ class MatrixRenderer:
             rainbow=(color_theme == ColorTheme.RAINBOW),
         )
         if now_playing.player_state == PlayerState.PAUSED:
-            self._draw_center_pause_icon(canvas, center_y=21, color=accent, t_sec=t_sec)
-        self._draw_progress_bar(canvas, now_playing)
-
-    def _render_artwork_mode(
-        self,
-        canvas: Matrix32Canvas,
-        now_playing: NowPlaying,
-        artwork: ArtworkResult | None,
-    ) -> None:
-        if artwork is not None:
-            canvas.blit_rgb(artwork.rgb32, 32, 32, 0, 0, scale=0.95)
-        else:
-            p = now_playing.palette.primary.as_tuple()
-            s = now_playing.palette.secondary.as_tuple()
-            for y in range(MATRIX_HEIGHT):
-                c = _lerp_rgb(p, s, y / 31.0)
-                canvas.fill_rect(0, y, MATRIX_WIDTH, 1, c)
-        canvas.fill_rect(0, 30, MATRIX_WIDTH, 1, (0, 0, 0), alpha=0.7)
-        if now_playing.player_state == PlayerState.PAUSED:
-            self._draw_pause_badge(canvas)
-        self._draw_progress_bar(canvas, now_playing)
+            self._draw_center_pause_icon(21, accent, t_sec)
+        self._draw_progress_bar(now_playing, primary, accent)
 
     def _render_spectrum_mode(
         self,
-        canvas: Matrix32Canvas,
         now_playing: NowPlaying,
+        artwork: object | None,
         bands: list[float],
         peaks: list[float],
         color_theme: ColorTheme,
         text_style: TextStyle,
         t_sec: float,
     ) -> None:
-        # Pure black background, single compact TITLE / ARTIST header, tall 16-band spectrum
-        primary = now_playing.palette.primary.as_tuple()
-        secondary = now_playing.palette.secondary.as_tuple()
-        accent = now_playing.palette.accent.as_tuple()
+        primary, secondary, accent = self._resolve_palette(now_playing, artwork, color_theme)
+        title = now_playing.title or ""
+        artist = now_playing.artist or ""
 
         if text_style == TextStyle.SCROLL:
-            banner_parts = [p for p in (now_playing.title, now_playing.artist) if p]
-            banner = " - ".join(banner_parts) if banner_parts else "YOUTUBE MUSIC"
-            canvas.draw_marquee_text(banner, 1, (255, 255, 255), t_sec, speed_px_per_sec=12.5)
+            parts = [p for p in (title, artist) if p]
+            banner = " - ".join(parts) if parts else "YOUTUBE MUSIC"
+            self.canvas.draw_marquee_text(banner, 1, (255, 255, 255), t_sec, speed_px_per_sec=12.5)
         else:
             chunks: list[tuple[str, tuple[int, int, int]]] = []
-            for line in wrap_text_3x5(now_playing.title or "MUSIC", max_chars=8, max_lines=3):
+            for line in wrap_text_3x5(title or "MUSIC", max_chars=8, max_lines=3):
                 chunks.append((line, (255, 255, 255)))
-            for line in wrap_text_3x5(now_playing.artist or "", max_chars=8, max_lines=2):
+            for line in wrap_text_3x5(artist, max_chars=8, max_lines=2):
                 chunks.append((line, accent))
             if not chunks:
                 chunks = [("MUSIC", (255, 255, 255))]
@@ -719,10 +660,9 @@ class MatrixRenderer:
             idx = int(t_sec // slot) % len(chunks)
             local_t = t_sec % slot
             alpha = self._static_fade_alpha(local_t, slot, fade=0.2)
-            canvas.draw_centered_text(chunks[idx][0], 1, chunks[idx][1], alpha=alpha)
+            self.canvas.draw_centered_text(chunks[idx][0], 1, chunks[idx][1], alpha=alpha)
 
         self._draw_spectrum_bars(
-            canvas,
             bands=bands,
             peaks=peaks,
             top_y=8,
@@ -733,5 +673,56 @@ class MatrixRenderer:
             rainbow=(color_theme == ColorTheme.RAINBOW),
         )
         if now_playing.player_state == PlayerState.PAUSED:
-            self._draw_center_pause_icon(canvas, center_y=18, color=accent, t_sec=t_sec)
-        self._draw_progress_bar(canvas, now_playing)
+            self._draw_center_pause_icon(18, accent, t_sec)
+        self._draw_progress_bar(now_playing, primary, accent)
+
+    def _render_artwork_mode(
+        self, now_playing: NowPlaying, artwork: object | None, color_theme: ColorTheme
+    ) -> None:
+        primary, secondary, accent = self._resolve_palette(now_playing, artwork, color_theme)
+        art_bytes = getattr(artwork, "rgb32", None)
+        if art_bytes:
+            self.canvas.blit_rgb(art_bytes, 32, 32, 0, 0, scale=0.95)
+        else:
+            for y in range(MATRIX_HEIGHT):
+                c = _lerp_rgb(primary, secondary, y / 31.0)
+                self.canvas.fill_rect(0, y, MATRIX_WIDTH, 1, c)
+        self.canvas.fill_rect(0, 30, MATRIX_WIDTH, 1, (0, 0, 0), alpha=0.7)
+        if now_playing.player_state == PlayerState.PAUSED:
+            self._draw_pause_badge()
+        self._draw_progress_bar(now_playing, primary, accent)
+
+    def render(
+        self,
+        now_playing: NowPlaying,
+        artwork: object | None,
+        bands: list[float],
+        peaks: list[float] | None = None,
+        mode: DisplayMode = DisplayMode.VISUALIZER,
+        color_theme: ColorTheme = ColorTheme.RAINBOW,
+        pixel_art_scene: PixelArtScene = PixelArtScene.AUTO,
+        overlay: SpeakerOverlay | None = None,
+        t_sec: float = 0.0,
+        brightness: float = 0.95,
+        text_style: TextStyle = TextStyle.STATIC,
+    ) -> bytes:
+        """Render the current state into a 32x32 RGB888 byte buffer (3072 bytes)."""
+        self.canvas.clear()
+        peak_vals = peaks if peaks is not None else bands
+
+        if overlay is not None and overlay.active:
+            self._render_overlay(overlay, t_sec)
+        elif mode == DisplayMode.PIXEL_ART or not now_playing.active:
+            render_pixel_art(self.canvas, pixel_art_scene, t_sec)
+        elif mode == DisplayMode.ARTWORK:
+            self._render_artwork_mode(now_playing, artwork, color_theme)
+        elif mode == DisplayMode.SPECTRUM:
+            self._render_spectrum_mode(
+                now_playing, artwork, bands, peak_vals, color_theme, text_style, t_sec
+            )
+        else:
+            self._render_visualizer_mode(
+                now_playing, artwork, bands, peak_vals, color_theme, text_style, t_sec
+            )
+
+        return self.canvas.to_rgb_bytes(brightness=brightness)
