@@ -256,6 +256,26 @@ def test_websocket_streams_state_and_32x32_frames_and_accepts_audio_bands():
             assert next_msg["type"] in {"frame", "state"}
 
 
+def test_websocket_streams_in_visualizer_only_mode():
+    with _make_test_client() as client:
+        resp = client.post("/api/settings", json={"display_mode": "VISUALIZER_ONLY"})
+        assert resp.status_code == 200
+        with client.websocket_connect("/ws/emulator") as ws:
+            saw_mode_state = False
+            saw_frame = False
+            for _ in range(10):
+                msg = ws.receive_json()
+                if msg["type"] == "state":
+                    assert msg["snapshot"]["settings"]["display_mode"] == DisplayMode.VISUALIZER_ONLY.value
+                    saw_mode_state = True
+                elif msg["type"] == "frame":
+                    assert len(base64.b64decode(msg["rgb_b64"])) == FRAME_BYTE_LEN
+                    saw_frame = True
+                if saw_mode_state and saw_frame:
+                    break
+            assert saw_mode_state and saw_frame
+
+
 def test_settings_persist_across_restarts_with_config_file(tmp_path):
     cfg_path = tmp_path / "config.json"
 

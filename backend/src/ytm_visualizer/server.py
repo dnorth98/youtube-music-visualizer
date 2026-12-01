@@ -30,6 +30,7 @@ from .models import (
     DeviceRegistrationResponse,
     DisplayMode,
     PixelArtScene,
+    PlayerState,
     RegisteredDevice,
     SettingsUpdate,
     SourceMode,
