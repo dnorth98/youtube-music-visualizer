@@ -27,10 +27,17 @@ The MAX9814 is an **analog** mic. Its `OUT` must go to an ADC-capable pin. On th
 - `AR` (attack/release): leave floating for `1:4000`, or tie to `VDD`/`GND` for faster transient tracking on beat-heavy music.
 - **Placement:** the board sits in the enclosure's mic carrier behind the front grille, at the lower right of the bezel seen from the front. The capsule faces the grille. Wires leave the board's inner end through a hole into the rear cavity. The 200 mm QW/ST cable reaches; a 50 mm one does not. See `enclosure/README.md`.
 
-## Onboard Buttons (Interstate 75 W `SW_A` & `SW_B`)
+## Onboard & Case Buttons (A & B)
 
-- **Button A (`SW_A`)**: Cycles through currently **active** Google Nest speakers (`PLAYING` / `BUFFERING` / `PAUSED`). Displays a 2.5-second speaker selection OSD on the 32×32 matrix, then returns to the pure-black visualizer showing only Track Title, Artist, and spectrum bars (maximizing screen real estate).
-- **Button B (`SW_B`)**: Toggles between **Visualizer** mode and **8-Bit Game Art** mode (`Mario`, `Zelda`, `Space Invaders`, `Tetris`, `Pac-Man`). When no music is playing, the panel falls back to 8-Bit Game Art automatically.
+Both the case tactile switches (`GP27` / `GP28`) and the Interstate 75 W's onboard `SW_A` / `SW_B` share these short-press, long-press, and chord actions:
+
+- **Button A (short press)**: Cycles through currently **active** Google Nest speakers (`PLAYING` / `BUFFERING` / `PAUSED`). Displays a 3.0-second static full-screen speaker selection OSD on the 32×32 matrix, then returns to the pure-black visualizer showing only Track Title, Artist, and spectrum bars.
+- **Button A (long press ~0.8 s)**: Cycles panel brightness (`100%` → `65%` → `35%` → `15%`) with a brief brightness OSD and syncs to the backend.
+- **Button B (short press)**: Toggles between **Visualizer** mode and **8-Bit Game Art** mode (`Mario`, `Zelda Cave`, `Donkey Kong`, `Galaga`, `Space Invaders`, `Tetris`, `Pac-Man`, `Duck Hunt`, `Breakout`). When no music is playing (or a chosen speaker stops), the panel falls back to 8-Bit Game Art automatically.
+- **Button B (long press ~0.8 s)**: Cycles **Color Theme** (`Rainbow` → `Neon` → `Cyberpunk` → `Fire` → `Ocean` → `YTM Red` → `Artwork`) with a brief theme-name preview in its own colors and syncs to the backend.
+- **Button A + Button B chord (hold ~3 s)**: Re-enters Wi-Fi provisioning soft-AP mode (`YTM-Matrix-XXXX`).
+
+> Set-and-forget options such as **Text Style** (`Static Cards` vs `Scroll`) and `YouTube Music only` are configured via the Pi 5 backend `config.json` / web UI rather than on-device buttons.
 
 ## Side A/B Buttons (Enclosure Hardware)
 
@@ -46,9 +53,35 @@ The enclosure (`enclosure/`) does **not** reach the Interstate 75 W's onboard A/
 - `A0`/`GP26` stays reserved for the MAX9814 `OUT`.
 - The onboard `SW_A`/`SW_B` still work if the cover is off. Firmware may treat them as aliases of the case buttons.
 
-## Planned Firmware Modules
+## Firmware Modules (Pimoroni MicroPython — RP2350)
 
-1. `wifi_provision.py` — Soft-AP captive portal + `/config.json` persistence + mDNS/backend registration
-2. `audio_fft.py` — ADC sampling + DC bias removal (~1.25V MAX9814 bias) + 16-band logarithmic FFT
-3. `sync_client.py` — Polls/subscribes to Pi 5 `/api/device/now-playing` (and reports Button A/B actions)
-4. `display.py` — Renders `VISUALIZER`, `PIXEL_ART` (8-bit idle/art), `SPECTRUM`, and `ARTWORK` modes directly onto the Interstate 75 HUB75 framebuffer with bright LED color themes (`RAINBOW`, `NEON`, `CYBERPUNK`, `FIRE`, `OCEAN`, `YTM_RED`, or optional `ARTWORK`)
+1. `main.py` — Boot sequence, async render/audio/sync scheduler, button gesture router
+2. `buttons.py` — Software-debounced (`25 ms`) `GP27`/`GP28` + `SW_A`/`SW_B` short/long/chord detector
+3. `wifi_provision.py` — `/config.json` flash persistence, Soft-AP `YTM-Matrix-XXXX` captive portal (`192.168.4.1`), and `_ytm-viz._tcp.local.` mDNS discovery
+4. `audio_fft.py` — `GP26` (`ADC0`) sampling, adaptive ~1.25 V DC bias subtraction, Hann-windowed 16-band log FFT + attack/decay & peak hold
+5. `sync_client.py` — Non-blocking `asyncio` HTTP client for `/api/device/now-playing`, `/api/devices/register`, and `/api/hardware/button/*`
+6. `display.py` — `Interstate75` (`32×32`) renderer for `VISUALIZER`, `SPECTRUM`, `ARTWORK`, `PIXEL_ART`, `SETUP`, and static OSDs
+7. `pixel_art.py` — All 9 animated 32×32 8-bit game art scenes (`MARIO`, `ZELDA_CAVE`, `DONKEY_KONG`, `GALAGA`, `SPACE_INVADERS`, `TETRIS`, `PACMAN`, `DUCK_HUNT`, `BREAKOUT`)
+
+## Flashing & Deploying to Interstate 75 W (RP2350)
+
+1. Download and flash the latest **Pimoroni Interstate 75 W (RP2350)** MicroPython `.uf2` while holding `BOOT` and tapping `RST` (panel appears as `RP2350`).
+2. Copy all runtime `.py` files onto the board with `mpremote`:
+
+```bash
+pip install mpremote
+mpremote fs cp firmware/main.py firmware/buttons.py firmware/wifi_provision.py firmware/audio_fft.py firmware/sync_client.py firmware/display.py firmware/pixel_art.py :
+mpremote reset
+```
+
+3. **First-boot Wi-Fi Setup**:
+   - On first boot (or when holding **A + B** for ~3 s), the matrix displays `SETUP` and starts the open Wi-Fi AP **`YTM-Matrix-XXXX`**.
+   - Connect from your phone/laptop, open `http://192.168.4.1` if the captive portal does not pop up automatically, enter your home Wi-Fi SSID/password, optionally set the Pi 5 URL (leave blank for `_ytm-viz._tcp.local.` mDNS auto-discovery), and select panel rotation (`0` / `90` / `180` / `270`).
+
+## Host-Side Firmware Tests
+
+All firmware modules share a MicroPython/CPython portability layer so logic can be verified locally before flashing:
+
+```bash
+pytest -v firmware/tests
+```

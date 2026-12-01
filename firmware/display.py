@@ -1,0 +1,902 @@
+"""32x32 HUB75 display renderer for Interstate 75 W (RP2350) MicroPython & host tests."""
+
+import math
+
+import pixel_art
+
+MATRIX_WIDTH = 32
+MATRIX_HEIGHT = 32
+FRAME_BYTE_LEN = MATRIX_WIDTH * MATRIX_HEIGHT * 3
+_ZERO_FRAME = bytes(FRAME_BYTE_LEN)
+
+BRIGHTNESS_LEVELS = (1.0, 0.65, 0.35, 0.15)
+
+COLOR_THEME_ORDER = (
+    "RAINBOW",
+    "NEON",
+    "CYBERPUNK",
+    "FIRE",
+    "OCEAN",
+    "YTM_RED",
+    "ARTWORK",
+)
+
+THEME_PALETTES = {
+    "RAINBOW": ((255, 45, 95), (0, 235, 255), (255, 230, 80)),
+    "NEON": ((255, 20, 145), (0, 235, 255), (255, 245, 110)),
+    "CYBERPUNK": ((255, 0, 115), (145, 35, 255), (0, 255, 195)),
+    "FIRE": ((255, 24, 12), (255, 138, 0), (255, 248, 110)),
+    "OCEAN": ((25, 105, 255), (0, 245, 230), (210, 252, 255)),
+    "YTM_RED": ((255, 18, 48), (255, 118, 30), (255, 255, 255)),
+}
+
+FONT_3X5 = {
+    "A": ("010", "101", "111", "101", "101"),
+    "B": ("110", "101", "110", "101", "110"),
+    "C": ("011", "100", "100", "100", "011"),
+    "D": ("110", "101", "101", "101", "110"),
+    "E": ("111", "100", "110", "100", "111"),
+    "F": ("111", "100", "110", "100", "100"),
+    "G": ("011", "100", "101", "101", "011"),
+    "H": ("101", "101", "111", "101", "101"),
+    "I": ("111", "010", "010", "010", "111"),
+    "J": ("001", "001", "001", "101", "010"),
+    "K": ("101", "101", "110", "101", "101"),
+    "L": ("100", "100", "100", "100", "111"),
+    "M": ("101", "111", "111", "101", "101"),
+    "N": ("101", "111", "111", "111", "101"),
+    "O": ("010", "101", "101", "101", "010"),
+    "P": ("110", "101", "110", "100", "100"),
+    "Q": ("010", "101", "101", "111", "011"),
+    "R": ("110", "101", "110", "101", "101"),
+    "S": ("011", "100", "010", "001", "110"),
+    "T": ("111", "010", "010", "010", "010"),
+    "U": ("101", "101", "101", "101", "111"),
+    "V": ("101", "101", "101", "101", "010"),
+    "W": ("101", "101", "111", "111", "101"),
+    "X": ("101", "101", "010", "101", "101"),
+    "Y": ("101", "101", "010", "010", "010"),
+    "Z": ("111", "001", "010", "100", "111"),
+    "0": ("111", "101", "101", "101", "111"),
+    "1": ("010", "110", "010", "010", "111"),
+    "2": ("110", "001", "010", "100", "111"),
+    "3": ("110", "001", "010", "001", "110"),
+    "4": ("101", "101", "111", "001", "001"),
+    "5": ("111", "100", "110", "001", "110"),
+    "6": ("011", "100", "111", "101", "111"),
+    "7": ("111", "001", "010", "010", "010"),
+    "8": ("111", "101", "111", "101", "111"),
+    "9": ("111", "101", "111", "001", "110"),
+    " ": ("000", "000", "000", "000", "000"),
+    "-": ("000", "000", "111", "000", "000"),
+    "_": ("000", "000", "000", "000", "111"),
+    ":": ("000", "010", "000", "010", "000"),
+    ".": ("000", "000", "000", "000", "010"),
+    ",": ("000", "000", "000", "010", "100"),
+    "/": ("001", "001", "010", "100", "100"),
+    "!": ("010", "010", "010", "000", "010"),
+    "?": ("110", "001", "010", "000", "010"),
+    "&": ("010", "101", "010", "101", "011"),
+    "'": ("010", "010", "000", "000", "000"),
+    "(": ("001", "010", "010", "010", "001"),
+    ")": ("100", "010", "010", "010", "100"),
+    "+": ("000", "010", "111", "010", "000"),
+    "[": ("011", "010", "010", "010", "011"),
+    "]": ("110", "010", "010", "010", "110"),
+    "#": ("101", "111", "101", "111", "101"),
+    "%": ("101", "001", "010", "100", "101"),
+    "•": ("000", "010", "111", "010", "000"),
+}
+
+
+def _clamp8(v):
+    if v <= 0:
+        return 0
+    if v >= 255:
+        return 255
+    return int(v)
+
+
+def _lerp_rgb(c1, c2, t):
+    if t <= 0.0:
+        return c1
+    if t >= 1.0:
+        return c2
+    return (
+        _clamp8(c1[0] + (c2[0] - c1[0]) * t),
+        _clamp8(c1[1] + (c2[1] - c1[1]) * t),
+        _clamp8(c1[2] + (c2[2] - c1[2]) * t),
+    )
+
+
+def hsv_to_rgb(h, s, v):
+    """Pure-Python HSV (0..1) -> 8-bit RGB tuple."""
+    if s <= 0.0:
+        c = _clamp8(v * 255.0)
+        return (c, c, c)
+    h = (h % 1.0) * 6.0
+    i = int(h)
+    f = h - i
+    p = v * (1.0 - s)
+    q = v * (1.0 - s * f)
+    t = v * (1.0 - s * (1.0 - f))
+    i = i % 6
+    if i == 0:
+        r, g, b = v, t, p
+    elif i == 1:
+        r, g, b = q, v, p
+    elif i == 2:
+        r, g, b = p, v, t
+    elif i == 3:
+        r, g, b = p, q, v
+    elif i == 4:
+        r, g, b = t, p, v
+    else:
+        r, g, b = v, p, q
+    return (_clamp8(r * 255.0), _clamp8(g * 255.0), _clamp8(b * 255.0))
+
+
+def get_theme_palette(theme, artwork_palette=None):
+    """Return (primary, secondary, accent) RGB tuples for a ColorTheme name."""
+    name = (theme or "RAINBOW").strip().upper()
+    if name == "ARTWORK":
+        if artwork_palette and len(artwork_palette) >= 3:
+            return (
+                tuple(artwork_palette[0]),
+                tuple(artwork_palette[1]),
+                tuple(artwork_palette[2]),
+            )
+        return THEME_PALETTES["YTM_RED"]
+    return THEME_PALETTES.get(name, THEME_PALETTES["RAINBOW"])
+
+
+def next_brightness_level(current):
+    """Return the next brightness step in 1.0 -> 0.65 -> 0.35 -> 0.15."""
+    for step in BRIGHTNESS_LEVELS:
+        if step < current - 0.02:
+            return step
+    return BRIGHTNESS_LEVELS[0]
+
+
+def next_color_theme(current):
+    """Return the next theme in COLOR_THEME_ORDER."""
+    name = (current or "RAINBOW").strip().upper()
+    try:
+        idx = COLOR_THEME_ORDER.index(name)
+        return COLOR_THEME_ORDER[(idx + 1) % len(COLOR_THEME_ORDER)]
+    except ValueError:
+        return COLOR_THEME_ORDER[0]
+
+
+def wrap_text_3x5(text, max_chars=8, max_lines=3):
+    """Wrap text cleanly into lines of <= max_chars for static 3x5 LED display."""
+    clean = " ".join((text or "").strip().upper().split())
+    if not clean:
+        return []
+
+    words = clean.split(" ")
+    tokens = []
+    for word in words:
+        if len(word) <= max_chars:
+            tokens.append(word)
+        else:
+            n_chunks = (len(word) + max_chars - 1) // max_chars
+            chunk_len = (len(word) + n_chunks - 1) // n_chunks
+            for i in range(0, len(word), chunk_len):
+                tokens.append(word[i : i + chunk_len])
+
+    lines = []
+    current = ""
+    for tok in tokens:
+        if not current:
+            current = tok
+        elif len(current) + 1 + len(tok) <= max_chars:
+            current = current + " " + tok
+        else:
+            lines.append(current)
+            current = tok
+    if current:
+        lines.append(current)
+
+    if max_lines is not None and len(lines) > max_lines:
+        return lines[:max_lines]
+    return lines
+
+
+def rotate_xy(x, y, rotation):
+    """Map logical (x, y) on 32x32 panel to rotated coordinates (0/90/180/270)."""
+    rot = rotation % 360
+    if rot == 90:
+        return (31 - y, x)
+    if rot == 180:
+        return (31 - x, 31 - y)
+    if rot == 270:
+        return (y, 31 - x)
+    return (x, y)
+
+
+class Matrix32Canvas:
+    """Reusable 32x32 RGB888 software framebuffer."""
+
+    def __init__(self, fill=(0, 0, 0)):
+        self.buf = bytearray(FRAME_BYTE_LEN)
+        if fill != (0, 0, 0):
+            self.clear(fill)
+
+    def clear(self, fill=(0, 0, 0)):
+        if fill == (0, 0, 0):
+            self.buf[:] = _ZERO_FRAME
+            return
+        r, g, b = fill
+        buf = self.buf
+        for i in range(0, FRAME_BYTE_LEN, 3):
+            buf[i] = r
+            buf[i + 1] = g
+            buf[i + 2] = b
+
+    def set_pixel(self, x, y, rgb, alpha=1.0):
+        if x < 0 or x >= MATRIX_WIDTH or y < 0 or y >= MATRIX_HEIGHT:
+            return
+        idx = (y * MATRIX_WIDTH + x) * 3
+        buf = self.buf
+        if alpha >= 0.999:
+            buf[idx] = _clamp8(rgb[0])
+            buf[idx + 1] = _clamp8(rgb[1])
+            buf[idx + 2] = _clamp8(rgb[2])
+            return
+        if alpha <= 0.0:
+            return
+        inv = 1.0 - alpha
+        buf[idx] = _clamp8(buf[idx] * inv + rgb[0] * alpha)
+        buf[idx + 1] = _clamp8(buf[idx + 1] * inv + rgb[1] * alpha)
+        buf[idx + 2] = _clamp8(buf[idx + 2] * inv + rgb[2] * alpha)
+
+    def fill_rect(self, x, y, w, h, rgb, alpha=1.0):
+        x0 = 0 if x < 0 else x
+        y0 = 0 if y < 0 else y
+        x1 = MATRIX_WIDTH if x + w > MATRIX_WIDTH else x + w
+        y1 = MATRIX_HEIGHT if y + h > MATRIX_HEIGHT else y + h
+        if x0 >= x1 or y0 >= y1 or alpha <= 0.0:
+            return
+        if alpha >= 0.999:
+            r = _clamp8(rgb[0])
+            g = _clamp8(rgb[1])
+            b = _clamp8(rgb[2])
+            row_bytes = bytes((r, g, b)) * (x1 - x0)
+            buf = self.buf
+            for py in range(y0, y1):
+                start = (py * MATRIX_WIDTH + x0) * 3
+                buf[start : start + len(row_bytes)] = row_bytes
+            return
+        for py in range(y0, y1):
+            for px in range(x0, x1):
+                self.set_pixel(px, py, rgb, alpha=alpha)
+
+    def blit_rgb(self, rgb_bytes, src_w, src_h, dx, dy, scale=1.0):
+        expected = src_w * src_h * 3
+        if not rgb_bytes or len(rgb_bytes) < expected:
+            return
+        buf = self.buf
+        for sy in range(src_h):
+            ty = dy + sy
+            if ty < 0 or ty >= MATRIX_HEIGHT:
+                continue
+            for sx in range(src_w):
+                tx = dx + sx
+                if tx < 0 or tx >= MATRIX_WIDTH:
+                    continue
+                sidx = (sy * src_w + sx) * 3
+                didx = (ty * MATRIX_WIDTH + tx) * 3
+                buf[didx] = _clamp8(rgb_bytes[sidx] * scale)
+                buf[didx + 1] = _clamp8(rgb_bytes[sidx + 1] * scale)
+                buf[didx + 2] = _clamp8(rgb_bytes[sidx + 2] * scale)
+
+    @staticmethod
+    def measure_text(text):
+        if not text:
+            return 0
+        return len(text) * 4 - 1
+
+    def draw_text(
+        self,
+        text,
+        x,
+        y,
+        rgb,
+        clip_x0=0,
+        clip_x1=MATRIX_WIDTH,
+        shadow=False,
+        alpha=1.0,
+    ):
+        if alpha <= 0.0:
+            return
+        cursor = x
+        space_glyph = FONT_3X5[" "]
+        for ch in text.upper():
+            glyph = FONT_3X5.get(ch, space_glyph)
+            for row_idx, row in enumerate(glyph):
+                py = y + row_idx
+                if py < 0 or py >= MATRIX_HEIGHT:
+                    continue
+                for col_idx, bit in enumerate(row):
+                    if bit != "1":
+                        continue
+                    px = cursor + col_idx
+                    if clip_x0 <= px < clip_x1:
+                        if shadow and px + 1 < clip_x1 and py + 1 < MATRIX_HEIGHT:
+                            self.set_pixel(px + 1, py + 1, (0, 0, 0), alpha=0.55 * alpha)
+                        self.set_pixel(px, py, rgb, alpha=alpha)
+            cursor += 4
+
+    def draw_centered_text(
+        self,
+        text,
+        y,
+        rgb,
+        alpha=1.0,
+        clip_x0=0,
+        clip_x1=MATRIX_WIDTH,
+    ):
+        clean = (text or "").strip().upper()
+        if not clean:
+            return
+        avail_w = clip_x1 - clip_x0
+        width = self.measure_text(clean)
+        x = clip_x0 + max(0, (avail_w - width) // 2)
+        self.draw_text(clean, x, y, rgb, clip_x0=clip_x0, clip_x1=clip_x1, alpha=alpha)
+
+    def draw_marquee_text(
+        self,
+        text,
+        y,
+        rgb,
+        elapsed_sec,
+        speed_px_per_sec=10.0,
+        clip_x0=0,
+        clip_x1=MATRIX_WIDTH,
+        center_if_fits=False,
+        shadow=False,
+    ):
+        clean = (text or "").strip().upper()
+        if not clean:
+            return
+        avail_w = clip_x1 - clip_x0
+        width = self.measure_text(clean)
+        if width <= avail_w:
+            x = clip_x0 + (avail_w - width) // 2 if center_if_fits else clip_x0
+            self.draw_text(clean, x, y, rgb, clip_x0=clip_x0, clip_x1=clip_x1, shadow=shadow)
+            return
+
+        loop_text = clean + "   •   "
+        cycle_px = len(loop_text) * 4
+        offset = int(elapsed_sec * speed_px_per_sec) % cycle_px
+        start_x = clip_x0 - offset
+        self.draw_text(loop_text, start_x, y, rgb, clip_x0=clip_x0, clip_x1=clip_x1, shadow=shadow)
+        self.draw_text(
+            loop_text,
+            start_x + cycle_px,
+            y,
+            rgb,
+            clip_x0=clip_x0,
+            clip_x1=clip_x1,
+            shadow=shadow,
+        )
+
+    def apply_brightness(self, factor):
+        if factor < 0.05:
+            factor = 0.05
+        elif factor > 1.0:
+            factor = 1.0
+        if factor < 0.999:
+            buf = self.buf
+            for i in range(FRAME_BYTE_LEN):
+                buf[i] = _clamp8(buf[i] * factor)
+        return self.buf
+
+
+class Interstate75Driver:
+    """Hardware HUB75 presenter wrapping Pimoroni `interstate75` + `picographics`."""
+
+    def __init__(self, rotation=0):
+        import interstate75 as i75_mod
+
+        display_const = getattr(
+            i75_mod,
+            "DISPLAY_INTERSTATE75_32X32",
+            getattr(i75_mod.Interstate75, "DISPLAY_INTERSTATE75_32X32", None),
+        )
+        self.i75 = i75_mod.Interstate75(display=display_const)
+        self.graphics = self.i75.display
+        self.rotation = rotation % 360
+        self._black_pen = self.graphics.create_pen(0, 0, 0)
+        self._pen_cache = {}
+
+    def present(self, buf):
+        g = self.graphics
+        g.set_pen(self._black_pen)
+        g.clear()
+
+        rot = self.rotation
+        pen_cache = self._pen_cache
+        create_pen = g.create_pen
+        set_pen = g.set_pen
+        pixel = g.pixel
+
+        if len(pen_cache) > 512:
+            pen_cache.clear()
+
+        last_key = 0
+        idx = 0
+        if rot == 0:
+            for y in range(MATRIX_HEIGHT):
+                for x in range(MATRIX_WIDTH):
+                    r = buf[idx]
+                    g_c = buf[idx + 1]
+                    b = buf[idx + 2]
+                    idx += 3
+                    key = (r << 16) | (g_c << 8) | b
+                    if key == 0:
+                        continue
+                    if key != last_key:
+                        last_key = key
+                        pen = pen_cache.get(key)
+                        if pen is None:
+                            pen = create_pen(r, g_c, b)
+                            pen_cache[key] = pen
+                        set_pen(pen)
+                    pixel(x, y)
+        else:
+            for y in range(MATRIX_HEIGHT):
+                for x in range(MATRIX_WIDTH):
+                    r = buf[idx]
+                    g_c = buf[idx + 1]
+                    b = buf[idx + 2]
+                    idx += 3
+                    key = (r << 16) | (g_c << 8) | b
+                    if key == 0:
+                        continue
+                    if key != last_key:
+                        last_key = key
+                        pen = pen_cache.get(key)
+                        if pen is None:
+                            pen = create_pen(r, g_c, b)
+                            pen_cache[key] = pen
+                        set_pen(pen)
+                    if rot == 90:
+                        pixel(31 - y, x)
+                    elif rot == 180:
+                        pixel(31 - x, 31 - y)
+                    else:
+                        pixel(y, 31 - x)
+
+        self.i75.update()
+
+
+class MatrixDisplay:
+    """High-level 32x32 LED matrix renderer matching the backend prototype."""
+
+    def __init__(self, driver=None, rotation=0):
+        self.driver = driver
+        self.rotation = rotation % 360
+        self.canvas = Matrix32Canvas()
+
+    def set_rotation(self, rotation):
+        self.rotation = rotation % 360
+        if self.driver is not None and hasattr(self.driver, "rotation"):
+            self.driver.rotation = self.rotation
+
+    def _draw_corner_brackets(self, tl_br, tr_bl, bottom_y=28):
+        c = self.canvas
+        c.fill_rect(0, 0, 4, 1, tl_br)
+        c.fill_rect(0, 0, 1, 4, tl_br)
+        c.fill_rect(28, bottom_y, 4, 1, tl_br)
+        c.fill_rect(31, bottom_y - 3, 1, 4, tl_br)
+        c.fill_rect(28, 0, 4, 1, tr_bl)
+        c.fill_rect(31, 0, 1, 4, tr_bl)
+        c.fill_rect(0, bottom_y, 4, 1, tr_bl)
+        c.fill_rect(0, bottom_y - 3, 1, 4, tr_bl)
+
+    def _draw_countdown_bar(self, remaining_sec, duration_sec, color):
+        c = self.canvas
+        dur = max(0.1, float(duration_sec or 1.0))
+        ratio = max(0.0, min(1.0, float(remaining_sec or 0.0) / dur))
+        filled = max(1, int(round(ratio * MATRIX_WIDTH))) if ratio > 0.0 else 0
+        c.fill_rect(0, 30, MATRIX_WIDTH, 2, (16, 20, 30))
+        if filled > 0:
+            c.fill_rect(0, 30, filled, 2, color)
+
+    def _render_speaker_overlay(self, overlay, t_sec):
+        c = self.canvas
+        pulse = 0.8 + 0.2 * math.sin(t_sec * 6.0)
+        msg = overlay.get("message")
+        is_group = bool(overlay.get("is_group", False))
+
+        if msg:
+            amber = (_clamp8(255 * pulse), _clamp8(155 * pulse), 28)
+            self._draw_corner_brackets(amber, (255, 72, 64))
+            lines = wrap_text_3x5(str(msg) + " SPEAKERS", max_chars=8, max_lines=3)
+            line_h = 6
+            total_h = len(lines) * line_h - 1
+            start_y = max(5, (28 - total_h) // 2)
+            for idx, line in enumerate(lines):
+                col = amber if idx == 0 else (235, 240, 255)
+                c.draw_centered_text(line, start_y + idx * line_h, col)
+        else:
+            cyan = (_clamp8(15 * pulse), _clamp8(235 * pulse), 255)
+            magenta = (255, _clamp8(42 * pulse), _clamp8(168 * pulse))
+            self._draw_corner_brackets(cyan, magenta if is_group else cyan)
+
+            raw_total = int(overlay.get("total") or 0)
+            total = min(7, max(1, raw_total))
+            idx_raw = int(overlay.get("index") or 0)
+            active_dot = idx_raw % total if raw_total > 0 else 0
+            pips_w = total * 3 - 1
+            start_x = (MATRIX_WIDTH - pips_w) // 2
+            for i in range(total):
+                dx = start_x + i * 3
+                if i == active_dot:
+                    dot_col = magenta if is_group else (0, 245, 255)
+                else:
+                    dot_col = (44, 52, 72)
+                c.fill_rect(dx, 2, 2, 2, dot_col)
+
+            lines = wrap_text_3x5(overlay.get("speaker_name") or "SPEAKER", max_chars=8, max_lines=3)
+            if not lines:
+                lines = ["SPEAKER"]
+            line_step = 7 if len(lines) <= 2 else 6
+            block_h = (len(lines) - 1) * line_step + 5
+            start_y = 5 + max(0, (22 - block_h) // 2)
+            for idx, line in enumerate(lines):
+                col = (255, 255, 255) if idx == 0 else (140, 245, 255)
+                c.draw_centered_text(line, start_y + idx * line_step, col)
+
+        bar_col = (255, 64, 168) if is_group else (0, 235, 255)
+        self._draw_countdown_bar(
+            overlay.get("remaining_sec", 0.0),
+            overlay.get("duration_sec", 3.0),
+            bar_col,
+        )
+
+    def _render_local_osd(self, osd, t_sec):
+        c = self.canvas
+        kind = osd.get("kind", "status")
+
+        if kind == "brightness":
+            val = max(0.1, min(1.0, float(osd.get("value", 1.0))))
+            pct = int(round(val * 100))
+            amber = (255, 200, 48)
+            white = (255, 255, 255)
+            self._draw_corner_brackets(amber, (0, 235, 255))
+            c.draw_centered_text("BRIGHT", 4, amber)
+            c.draw_centered_text(str(pct) + "%", 11, white)
+            c.fill_rect(4, 20, 24, 3, (28, 34, 48))
+            meter_w = max(2, int(round(val * 24)))
+            c.fill_rect(4, 20, meter_w, 3, amber)
+            self._draw_countdown_bar(osd.get("remaining_sec", 1.0), osd.get("duration_sec", 1.8), amber)
+            return
+
+        if kind == "theme":
+            theme = (osd.get("theme") or "RAINBOW").upper()
+            p, s, a = get_theme_palette(theme, osd.get("palette"))
+            self._draw_corner_brackets(p, s)
+            label = theme.replace("_", " ")
+            lines = wrap_text_3x5(label, max_chars=8, max_lines=2) or [theme[:8]]
+            if len(lines) == 1:
+                c.draw_centered_text(lines[0], 7, p)
+            else:
+                c.draw_centered_text(lines[0], 4, p)
+                c.draw_centered_text(lines[1], 10, s)
+
+            # Theme preview swatch strip
+            if theme == "RAINBOW":
+                for x in range(4, 28):
+                    col = hsv_to_rgb((x - 4) / 24.0 * 0.85, 1.0, 1.0)
+                    c.fill_rect(x, 19, 1, 4, col)
+            else:
+                c.fill_rect(4, 19, 8, 4, p)
+                c.fill_rect(12, 19, 8, 4, s)
+                c.fill_rect(20, 19, 8, 4, a)
+
+            self._draw_countdown_bar(osd.get("remaining_sec", 1.0), osd.get("duration_sec", 1.8), p)
+            return
+
+        line1 = osd.get("line1") or ""
+        line2 = osd.get("line2") or ""
+        col = tuple(osd.get("color") or (0, 235, 255))
+        self._draw_corner_brackets(col, (255, 255, 255))
+        if line2:
+            c.draw_centered_text(line1, 8, col)
+            c.draw_centered_text(line2, 16, (255, 255, 255))
+        else:
+            c.draw_centered_text(line1, 13, col)
+
+    def _draw_progress_bar(self, state, primary, accent):
+        c = self.canvas
+        c.fill_rect(0, 31, MATRIX_WIDTH, 1, (16, 18, 24))
+        duration = state.get("duration_sec") or 0.0
+        pos = state.get("position_sec") or 0.0
+        if duration > 0.0:
+            ratio = max(0.0, min(1.0, float(pos) / float(duration)))
+            filled = max(1, int(round(ratio * MATRIX_WIDTH)))
+            c.fill_rect(0, 31, filled, 1, primary)
+            c.set_pixel(min(MATRIX_WIDTH - 1, filled - 1), 31, accent)
+
+    def _draw_spectrum_bars(
+        self,
+        bands,
+        peaks,
+        top_y,
+        bottom_y,
+        primary,
+        secondary,
+        accent,
+        rainbow=False,
+    ):
+        c = self.canvas
+        max_h = max(1, bottom_y - top_y + 1)
+        for i in range(16):
+            val = bands[i] if i < len(bands) else 0.0
+            if val < 0.0:
+                val = 0.0
+            elif val > 1.0:
+                val = 1.0
+
+            pk = peaks[i] if i < len(peaks) else val
+            if pk < 0.0:
+                pk = 0.0
+            elif pk > 1.0:
+                pk = 1.0
+
+            bar_h = int(round(val * max_h))
+            x0 = i * 2
+            band_hue = (i / 16.0) * 0.85
+
+            for row_offset in range(bar_h):
+                py = bottom_y - row_offset
+                grad = row_offset / max(1, max_h - 1)
+                if rainbow:
+                    color = hsv_to_rgb(band_hue, 1.0, 0.65 + 0.35 * grad)
+                else:
+                    color = _lerp_rgb(secondary, primary, grad)
+                c.set_pixel(x0, py, color)
+                c.set_pixel(x0 + 1, py, color)
+
+            if pk > 0.08:
+                peak_y = max(top_y, bottom_y - int(round(pk * (max_h - 1))))
+                peak_color = (255, 255, 255) if rainbow else accent
+                c.set_pixel(x0, peak_y, peak_color)
+                c.set_pixel(x0 + 1, peak_y, peak_color)
+
+    def _draw_pause_badge(self):
+        c = self.canvas
+        c.fill_rect(25, 1, 6, 7, (0, 0, 0), alpha=0.85)
+        c.fill_rect(26, 2, 1, 5, (255, 255, 255))
+        c.fill_rect(29, 2, 1, 5, (255, 255, 255))
+
+    def _draw_center_pause_icon(self, center_y, color, t_sec):
+        pulse = 0.72 + 0.28 * math.sin(t_sec * 3.0)
+        col = (_clamp8(color[0] * pulse), _clamp8(color[1] * pulse), _clamp8(color[2] * pulse))
+        top_y = center_y - 3
+        self.canvas.fill_rect(12, top_y, 2, 7, col)
+        self.canvas.fill_rect(18, top_y, 2, 7, col)
+
+    @staticmethod
+    def _static_fade_alpha(local_t, duration, fade=0.25):
+        if duration <= fade * 2.0:
+            return 1.0
+        if local_t < fade:
+            return max(0.15, local_t / fade)
+        if local_t > duration - fade:
+            return max(0.15, (duration - local_t) / fade)
+        return 1.0
+
+    def _draw_static_track_cards(self, title, artist, accent, t_sec):
+        c = self.canvas
+        title_clean = " ".join((title or "YOUTUBE MUSIC").strip().upper().split())
+        artist_clean = " ".join((artist or "PLAYING").strip().upper().split())
+
+        if len(title_clean) <= 8 and len(artist_clean) <= 8:
+            c.draw_centered_text(title_clean, 1, (255, 255, 255))
+            c.draw_centered_text(artist_clean, 7, accent)
+            return
+
+        cards = []
+        title_lines = wrap_text_3x5(title_clean, max_chars=8, max_lines=4) or ["MUSIC"]
+        for i in range(0, len(title_lines), 2):
+            cards.append((title_lines[i : i + 2], (255, 255, 255), 3.4))
+
+        artist_lines = wrap_text_3x5(artist_clean, max_chars=8, max_lines=4) or ["ARTIST"]
+        for i in range(0, len(artist_lines), 2):
+            cards.append((artist_lines[i : i + 2], accent, 2.8))
+
+        total_dur = 0.0
+        for _, _, dur in cards:
+            total_dur += dur
+
+        pos = t_sec % total_dur
+        acc = 0.0
+        chosen_lines, chosen_col, chosen_dur, local_t = cards[0][0], cards[0][1], cards[0][2], 0.0
+        for lines, col, dur in cards:
+            if pos < acc + dur:
+                chosen_lines, chosen_col, chosen_dur = lines, col, dur
+                local_t = pos - acc
+                break
+            acc += dur
+
+        alpha = self._static_fade_alpha(local_t, chosen_dur)
+        if len(chosen_lines) == 1:
+            c.draw_centered_text(chosen_lines[0], 4, chosen_col, alpha=alpha)
+        else:
+            c.draw_centered_text(chosen_lines[0], 1, chosen_col, alpha=alpha)
+            c.draw_centered_text(chosen_lines[1], 7, chosen_col, alpha=alpha)
+
+    def _resolve_palette(self, state, color_theme):
+        raw_pal = state.get("palette")
+        if color_theme == "ARTWORK" and raw_pal and len(raw_pal) >= 3:
+            return (
+                tuple(raw_pal[0]),
+                tuple(raw_pal[1]),
+                tuple(raw_pal[2]),
+            )
+        if color_theme == "RAINBOW" and raw_pal and len(raw_pal) >= 3:
+            return (
+                tuple(raw_pal[0]),
+                tuple(raw_pal[1]),
+                tuple(raw_pal[2]),
+            )
+        return get_theme_palette(color_theme, raw_pal)
+
+    def _render_visualizer_mode(self, state, bands, peaks, color_theme, text_style, t_sec):
+        primary, secondary, accent = self._resolve_palette(state, color_theme)
+        title = state.get("title") or "YOUTUBE MUSIC"
+        artist = state.get("artist") or state.get("album") or "PLAYING"
+
+        if text_style == "SCROLL":
+            self.canvas.draw_marquee_text(title, 1, (255, 255, 255), t_sec, speed_px_per_sec=11.5)
+            self.canvas.draw_marquee_text(artist, 7, accent, t_sec, speed_px_per_sec=12.5)
+        else:
+            self._draw_static_track_cards(title, artist, accent, t_sec)
+
+        self._draw_spectrum_bars(
+            bands=bands,
+            peaks=peaks,
+            top_y=14,
+            bottom_y=29,
+            primary=primary,
+            secondary=secondary,
+            accent=accent,
+            rainbow=(color_theme == "RAINBOW"),
+        )
+        if state.get("state") == "PAUSED":
+            self._draw_center_pause_icon(21, accent, t_sec)
+        self._draw_progress_bar(state, primary, accent)
+
+    def _render_spectrum_mode(self, state, bands, peaks, color_theme, text_style, t_sec):
+        primary, secondary, accent = self._resolve_palette(state, color_theme)
+        title = state.get("title") or ""
+        artist = state.get("artist") or ""
+
+        if text_style == "SCROLL":
+            parts = [p for p in (title, artist) if p]
+            banner = " - ".join(parts) if parts else "YOUTUBE MUSIC"
+            self.canvas.draw_marquee_text(banner, 1, (255, 255, 255), t_sec, speed_px_per_sec=12.5)
+        else:
+            chunks = []
+            for line in wrap_text_3x5(title or "MUSIC", max_chars=8, max_lines=3):
+                chunks.append((line, (255, 255, 255)))
+            for line in wrap_text_3x5(artist, max_chars=8, max_lines=2):
+                chunks.append((line, accent))
+            if not chunks:
+                chunks = [("MUSIC", (255, 255, 255))]
+            slot = 2.2
+            idx = int(t_sec // slot) % len(chunks)
+            local_t = t_sec % slot
+            alpha = self._static_fade_alpha(local_t, slot, fade=0.2)
+            self.canvas.draw_centered_text(chunks[idx][0], 1, chunks[idx][1], alpha=alpha)
+
+        self._draw_spectrum_bars(
+            bands=bands,
+            peaks=peaks,
+            top_y=8,
+            bottom_y=29,
+            primary=primary,
+            secondary=secondary,
+            accent=accent,
+            rainbow=(color_theme == "RAINBOW"),
+        )
+        if state.get("state") == "PAUSED":
+            self._draw_center_pause_icon(18, accent, t_sec)
+        self._draw_progress_bar(state, primary, accent)
+
+    def _render_artwork_mode(self, state, color_theme):
+        primary, secondary, accent = self._resolve_palette(state, color_theme)
+        art_bytes = state.get("artwork_rgb32")
+        if art_bytes and len(art_bytes) >= FRAME_BYTE_LEN:
+            self.canvas.blit_rgb(art_bytes, 32, 32, 0, 0, scale=0.95)
+        else:
+            for y in range(MATRIX_HEIGHT):
+                c = _lerp_rgb(primary, secondary, y / 31.0)
+                self.canvas.fill_rect(0, y, MATRIX_WIDTH, 1, c)
+        self.canvas.fill_rect(0, 30, MATRIX_WIDTH, 1, (0, 0, 0), alpha=0.7)
+        if state.get("state") == "PAUSED":
+            self._draw_pause_badge()
+        self._draw_progress_bar(state, primary, accent)
+
+    def render_frame(
+        self,
+        state,
+        bands,
+        peaks=None,
+        t_sec=0.0,
+        overlay=None,
+        local_osd=None,
+        brightness=None,
+    ):
+        """Render the current frame into canvas.buf, scale brightness, and present."""
+        self.canvas.clear()
+
+        brt = state.get("brightness", 0.95) if brightness is None else brightness
+
+        if local_osd is not None:
+            self._render_local_osd(local_osd, t_sec)
+        elif overlay is not None and overlay.get("active"):
+            self._render_speaker_overlay(overlay, t_sec)
+        else:
+            mode = (state.get("display_mode") or "VISUALIZER").upper()
+            active = bool(state.get("active", False))
+            if mode == "PIXEL_ART" or not active:
+                scene = state.get("pixel_art_scene") or "AUTO"
+                pixel_art.render_pixel_art(self.canvas, scene, t_sec)
+            else:
+                color_theme = (state.get("color_theme") or "RAINBOW").upper()
+                text_style = (state.get("text_style") or "STATIC").upper()
+                peak_vals = peaks if peaks is not None else bands
+                if mode == "ARTWORK":
+                    self._render_artwork_mode(state, color_theme)
+                elif mode == "SPECTRUM":
+                    self._render_spectrum_mode(
+                        state, bands, peak_vals, color_theme, text_style, t_sec
+                    )
+                else:
+                    self._render_visualizer_mode(
+                        state, bands, peak_vals, color_theme, text_style, t_sec
+                    )
+
+        buf = self.canvas.apply_brightness(brt)
+        if self.driver is not None:
+            self.driver.present(buf)
+        return buf
+
+    def render_setup_screen(self, ap_ssid, ip_addr="192.168.4.1", t_sec=0.0, brightness=0.8):
+        """Render the captive Soft-AP provisioning screen (`SETUP` + AP SSID)."""
+        c = self.canvas
+        c.clear()
+
+        pulse = 0.75 + 0.25 * math.sin(t_sec * 5.0)
+        cyan = (_clamp8(20 * pulse), _clamp8(230 * pulse), 255)
+        amber = (255, _clamp8(180 * pulse), 40)
+
+        self._draw_corner_brackets(cyan, amber, bottom_y=31)
+        c.draw_centered_text("SETUP", 4, amber)
+        c.draw_marquee_text(ap_ssid or "YTM-MATRIX", 13, (255, 255, 255), t_sec, speed_px_per_sec=10.0, clip_x0=2, clip_x1=30, center_if_fits=True)
+        c.draw_marquee_text(ip_addr or "192.168.4.1", 21, cyan, t_sec, speed_px_per_sec=9.0, clip_x0=2, clip_x1=30, center_if_fits=True)
+
+        buf = c.apply_brightness(brightness)
+        if self.driver is not None:
+            self.driver.present(buf)
+        return buf
+
+    def render_status_screen(self, line1, line2="", color=(0, 235, 255), t_sec=0.0, brightness=0.8):
+        """Render a concise 1-2 line status message (e.g. WIFI / CONNECT)."""
+        c = self.canvas
+        c.clear()
+        self._draw_corner_brackets(color, (255, 255, 255), bottom_y=31)
+        if line2:
+            c.draw_centered_text(line1, 8, color)
+            c.draw_marquee_text(line2, 16, (255, 255, 255), t_sec, speed_px_per_sec=10.0, clip_x0=2, clip_x1=30, center_if_fits=True)
+        else:
+            c.draw_centered_text(line1, 13, color)
+        buf = c.apply_brightness(brightness)
+        if self.driver is not None:
+            self.driver.present(buf)
+        return buf
