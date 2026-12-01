@@ -1,6 +1,9 @@
-"""Theme color palettes and HSV helper utilities for the matrix visualizer."""
+"""Theme palettes and lightweight artwork helper for the matrix visualizer."""
 
 from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable
 
 from .models import ColorPalette, ColorTheme, RGBColor
 
@@ -81,3 +84,29 @@ def get_theme_palette(
         except ValueError:
             theme = ColorTheme.RAINBOW
     return THEME_PALETTES.get(theme, THEME_PALETTES[ColorTheme.RAINBOW]).model_copy(deep=True)
+
+
+@dataclass
+class ArtworkResult:
+    """Lightweight placeholder container kept for API compatibility."""
+
+    rgb32: bytes = b""
+    palette: ColorPalette = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.palette is None:
+            self.palette = ColorPalette()
+
+
+class ArtworkManager:
+    """No-op artwork manager since album artwork rendering is disabled."""
+
+    def __init__(self, mock_resolver: Callable[[str | None], Any] | None = None) -> None:
+        self.mock_resolver = mock_resolver
+
+    def get_cached(self, url: str | None) -> ArtworkResult | None:
+        del url
+        return None
+
+    def ensure_fetched(self, url: str | None) -> None:
+        del url
