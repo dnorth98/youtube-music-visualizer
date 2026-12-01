@@ -109,13 +109,15 @@ class VisualizerController:
                 return None
             return SpeakerOverlay(
                 active=True,
-                speaker_name=data["speaker_name"],
-                is_group=data["is_group"],
-                index=data["index"],
-                total=data["total"],
+                overlay_type=data.get("overlay_type", "speaker"),
+                speaker_name=data.get("speaker_name", ""),
+                theme=data.get("theme"),
+                is_group=data.get("is_group", False),
+                index=data.get("index", 0),
+                total=data.get("total", 0),
                 remaining_sec=remaining,
                 duration_sec=data["duration_sec"],
-                message=data["message"],
+                message=data.get("message"),
             )
 
     def update_settings(self, update: SettingsUpdate) -> AppSettings:
@@ -128,7 +130,20 @@ class VisualizerController:
             if "display_mode" in fields and update.display_mode is not None:
                 self.settings.display_mode = update.display_mode
             if "color_theme" in fields and update.color_theme is not None:
+                theme_changed = update.color_theme != self.settings.color_theme
                 self.settings.color_theme = update.color_theme
+                if theme_changed:
+                    self._overlay_data = {
+                        "overlay_type": "theme",
+                        "speaker_name": "",
+                        "theme": update.color_theme.value,
+                        "is_group": False,
+                        "index": 0,
+                        "total": 0,
+                        "duration_sec": 2.0,
+                        "expires_mono": time.monotonic() + 2.0,
+                        "message": None,
+                    }
             if "pixel_art_scene" in fields and update.pixel_art_scene is not None:
                 self.settings.pixel_art_scene = update.pixel_art_scene
             if "text_style" in fields and update.text_style is not None:
@@ -245,14 +260,26 @@ class VisualizerController:
         return self.get_snapshot()
 
     def press_button_b_long(self) -> StateSnapshot:
-        """Hardware Button B (~0.8s hold): cycle color_theme."""
+        """Hardware Button B (~0.8s hold): cycle color_theme and trigger 2s theme OSD."""
         with self._lock:
             cur = self.settings.color_theme
             try:
                 idx = COLOR_THEME_CYCLE.index(cur)
-                self.settings.color_theme = COLOR_THEME_CYCLE[(idx + 1) % len(COLOR_THEME_CYCLE)]
+                next_theme = COLOR_THEME_CYCLE[(idx + 1) % len(COLOR_THEME_CYCLE)]
             except ValueError:
-                self.settings.color_theme = COLOR_THEME_CYCLE[0]
+                next_theme = COLOR_THEME_CYCLE[0]
+            self.settings.color_theme = next_theme
+            self._overlay_data = {
+                "overlay_type": "theme",
+                "speaker_name": "",
+                "theme": next_theme.value,
+                "is_group": False,
+                "index": 0,
+                "total": 0,
+                "duration_sec": 2.0,
+                "expires_mono": time.monotonic() + 2.0,
+                "message": None,
+            }
             self.config_store.save(self.settings)
         return self.get_snapshot()
 
@@ -322,9 +349,19 @@ class VisualizerController:
             if settings.source == SourceMode.MOCK
             else self.cast_monitor.get_speakers()
         )
-        active_count = len(
-            get_active_speakers(speakers, youtube_music_only=settings.youtube_music_only)
+        active_list = get_active_speakers(
+            speakers, youtube_music_only=settings.youtube_music_only
         )
+        active_count = len(active_list)
+        if not settings.selected_speaker_id or not any(
+            s.id == settings.selected_speaker_id for s in speakers
+        ):
+            fallback_sp = active_list[0] if active_list else (speakers[0] if speakers else None)
+            if fallback_sp is not None:
+                with self._lock:
+                    self.settings.selected_speaker_id = fallback_sp.id
+                    settings.selected_speaker_id = fallback_sp.id
+                    self.config_store.save(self.settings)
         probe = build_now_playing(
             speakers=speakers,
             selected_speaker_id=settings.selected_speaker_id,

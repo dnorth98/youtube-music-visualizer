@@ -91,10 +91,12 @@ class AudioMode(str, Enum):
 
 
 class SpeakerOverlay(BaseModel):
-    """Temporary full-screen speaker selector OSD triggered by Interstate 75 Button A."""
+    """Temporary full-screen speaker or theme OSD triggered by hardware buttons or web UI."""
 
     active: bool = True
+    overlay_type: str = "speaker"
     speaker_name: str = ""
+    theme: str | None = None
     is_group: bool = False
     index: int = 0
     total: int = 0
