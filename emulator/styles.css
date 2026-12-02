@@ -479,6 +479,22 @@ h1 {
   white-space: nowrap;
 }
 
+.segmented.four-up.compact {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.segmented.four-up.compact .seg-btn {
+  padding: 4px 4px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.viz-style-inline {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
 .segmented.three-up { grid-template-columns: repeat(3, 1fr); }
 .segmented.four-up { grid-template-columns: repeat(2, 1fr); }
 

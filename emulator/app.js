@@ -13,6 +13,9 @@
   const fpsPill = document.getElementById("fps-pill");
   const silkMode = document.getElementById("silkscreen-mode");
   const silkSpeaker = document.getElementById("silkscreen-speaker");
+  const hwATitle = document.getElementById("hw-a-title");
+  const hwASub = document.getElementById("hw-a-sub");
+  const quickVizStyleWrap = document.getElementById("quick-viz-style-wrap");
 
   const settingsDrawer = document.getElementById("settings-drawer");
   const settingsBackdrop = document.getElementById("settings-backdrop");
@@ -442,6 +445,12 @@
       overlay && overlay.active
         ? overlay.overlay_type === "mode"
           ? `MODE: ${overlay.mode || "MODE"}`
+          : overlay.overlay_type === "no_music"
+          ? "NO MUSIC"
+          : overlay.overlay_type === "art"
+          ? `ART: ${overlay.mode || "8-BIT"}`
+          : overlay.overlay_type === "viz_style"
+          ? `STYLE: ${overlay.mode || "BARS"}`
           : overlay.overlay_type === "theme"
           ? `THEME: ${overlay.theme || "THEME"}`
           : overlay.speaker_name || overlay.message || "SPEAKER"
@@ -454,10 +463,31 @@
       btn.classList.toggle("active", btn.dataset.theme === settings.color_theme);
     });
 
-    // Track Text Style
+    // Track Text Style & Visualizer Only Style
     document.querySelectorAll("#text-style-buttons .seg-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.textStyle === settings.text_style);
     });
+    const activeVizStyle = settings.visualizer_style || "BARS";
+    document
+      .querySelectorAll("#viz-style-buttons .seg-btn, #quick-viz-style-buttons .seg-btn")
+      .forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.vizStyle === activeVizStyle);
+      });
+    if (quickVizStyleWrap) {
+      quickVizStyleWrap.classList.toggle("hidden", settings.display_mode !== "VISUALIZER_ONLY");
+    }
+    if (hwATitle && hwASub) {
+      if (settings.display_mode === "VISUALIZER_ONLY") {
+        hwATitle.textContent = "Style";
+        hwASub.textContent = "Bars · Mirror · Dots · Wave";
+      } else if (settings.display_mode === "PIXEL_ART") {
+        hwATitle.textContent = "Art";
+        hwASub.textContent = "Next 8-Bit scene";
+      } else {
+        hwATitle.textContent = "Speaker";
+        hwASub.textContent = "Cycle active";
+      }
+    }
 
     // 8-Bit Art gallery highlight + Auto Cycle button
     autoArtBtn.classList.toggle("active-outline", settings.pixel_art_scene === "AUTO");
@@ -692,6 +722,14 @@
       updateSettings({ text_style: btn.dataset.textStyle })
     );
   });
+
+  document
+    .querySelectorAll("#viz-style-buttons .seg-btn, #quick-viz-style-buttons .seg-btn")
+    .forEach((btn) => {
+      btn.addEventListener("click", () =>
+        updateSettings({ visualizer_style: btn.dataset.vizStyle })
+      );
+    });
 
   autoArtBtn.addEventListener("click", () => {
     updateSettings({ pixel_art_scene: "AUTO" });

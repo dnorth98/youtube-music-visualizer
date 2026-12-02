@@ -148,6 +148,7 @@ class DeviceState:
         self.color_theme = "RAINBOW"
         self.pixel_art_scene = "AUTO"
         self.text_style = "STATIC"
+        self.visualizer_style = "BARS"
         self.brightness = max(0.1, min(1.0, float(brightness)))
 
         self.active_speaker_count = 0
@@ -159,6 +160,8 @@ class DeviceState:
         self._override_until_ms = {
             "display_mode": None,
             "color_theme": None,
+            "pixel_art_scene": None,
+            "visualizer_style": None,
             "brightness": None,
         }
 
@@ -212,10 +215,20 @@ class DeviceState:
             and payload.get("color_theme")
         ):
             self.color_theme = str(payload["color_theme"]).upper()
-        if payload.get("pixel_art_scene"):
+        if (
+            (not skip_fields or "pixel_art_scene" not in skip_fields)
+            and self._can_overwrite("pixel_art_scene", now_ms)
+            and payload.get("pixel_art_scene")
+        ):
             self.pixel_art_scene = str(payload["pixel_art_scene"]).upper()
         if payload.get("text_style"):
             self.text_style = str(payload["text_style"]).upper()
+        if (
+            (not skip_fields or "visualizer_style" not in skip_fields)
+            and self._can_overwrite("visualizer_style", now_ms)
+            and payload.get("visualizer_style")
+        ):
+            self.visualizer_style = str(payload["visualizer_style"]).upper()
         if (
             (not skip_fields or "brightness" not in skip_fields)
             and self._can_overwrite("brightness", now_ms)
@@ -259,11 +272,11 @@ class DeviceState:
                     "remaining_sec": rem,
                     "expires_ms": now_ms + int(rem * 1000),
                 }
-            elif ov_type == "mode" and ov.get("mode"):
+            elif ov_type in ("mode", "viz_style", "art") and ov.get("mode"):
                 self.remote_overlay = None
                 self.remote_theme_osd = None
                 self.remote_mode_osd = {
-                    "kind": "mode",
+                    "kind": ov_type,
                     "mode": str(ov.get("mode")).upper(),
                     "index": int(ov.get("index") or 0),
                     "total": int(ov.get("total") or 3),
@@ -304,6 +317,8 @@ class DeviceState:
             self.pixel_art_scene = str(resp["pixel_art_scene"]).upper()
         if resp.get("text_style"):
             self.text_style = str(resp["text_style"]).upper()
+        if resp.get("visualizer_style"):
+            self.visualizer_style = str(resp["visualizer_style"]).upper()
         if resp.get("brightness") is not None:
             try:
                 self.brightness = max(0.1, min(1.0, float(resp["brightness"])))
@@ -328,6 +343,8 @@ class DeviceState:
                 self.pixel_art_scene = str(settings["pixel_art_scene"]).upper()
             if settings.get("text_style"):
                 self.text_style = str(settings["text_style"]).upper()
+            if settings.get("visualizer_style"):
+                self.visualizer_style = str(settings["visualizer_style"]).upper()
             if settings.get("brightness") is not None:
                 try:
                     self.brightness = max(0.1, min(1.0, float(settings["brightness"])))
@@ -364,6 +381,8 @@ class DeviceState:
                 self.pixel_art_scene = str(snapshot["pixel_art_scene"]).upper()
             if snapshot.get("text_style"):
                 self.text_style = str(snapshot["text_style"]).upper()
+            if snapshot.get("visualizer_style"):
+                self.visualizer_style = str(snapshot["visualizer_style"]).upper()
             if snapshot.get("brightness") is not None:
                 try:
                     self.brightness = max(0.1, min(1.0, float(snapshot["brightness"])))
@@ -421,9 +440,9 @@ class DeviceState:
                     "remaining_sec": rem,
                     "expires_ms": now_ms + int(rem * 1000),
                 }
-            if ov_type == "mode" and overlay.get("mode"):
+            if ov_type in ("mode", "viz_style", "art") and overlay.get("mode"):
                 return {
-                    "kind": "mode",
+                    "kind": ov_type,
                     "mode": str(overlay.get("mode")).upper(),
                     "index": int(overlay.get("index") or 0),
                     "total": int(overlay.get("total") or 3),
@@ -461,6 +480,7 @@ class DeviceState:
             "color_theme": self.color_theme,
             "pixel_art_scene": self.pixel_art_scene,
             "text_style": self.text_style,
+            "visualizer_style": self.visualizer_style,
             "brightness": self.brightness,
             "palette": self.palette,
         }

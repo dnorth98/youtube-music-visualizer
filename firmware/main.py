@@ -11,6 +11,8 @@ from display import (
     next_brightness_level,
     next_color_theme,
     next_display_mode,
+    next_pixel_art_scene,
+    next_visualizer_style,
 )
 from sync_client import DeviceState, SyncClient
 from wifi_provision import (
@@ -197,6 +199,14 @@ class MatrixApp:
                         or ticks_diff(guard_ms, self._local_overlay_until_ms) > 0
                     ):
                         self._local_overlay_until_ms = guard_ms
+
+                if "pixel_art_scene" in patch or "visualizer_style" in patch:
+                    guard_ms = now_done_ms + 2400
+                    if (
+                        self._local_overlay_until_ms is None
+                        or ticks_diff(guard_ms, self._local_overlay_until_ms) > 0
+                    ):
+                        self._local_overlay_until_ms = guard_ms
         finally:
             self._settings_flushing = False
             self._button_inflight = max(0, self._button_inflight - 1)
@@ -261,21 +271,60 @@ class MatrixApp:
 
     def _handle_button_event(self, ev, now_ms):
         if ev == "a_short":
-            self._button_a_seq += 1
-            self.local_osd = None
-            self.speaker_overlay = {
-                "active": True,
-                "speaker_name": "NEXT...",
-                "is_group": False,
-                "index": 0,
-                "total": 1,
-                "duration_sec": 3.0,
-                "remaining_sec": 3.0,
-                "expires_ms": now_ms + 3000,
-                "message": None,
-            }
-            self._local_overlay_until_ms = now_ms + 3200
-            self._spawn(self._send_button_async("a"))
+            mode = (self.state.display_mode or "VISUALIZER").upper()
+            if mode == "PIXEL_ART":
+                t_sec = ticks_diff(now_ms, self._boot_ms) / 1000.0
+                next_scene, next_idx = next_pixel_art_scene(self.state.pixel_art_scene, t_sec)
+                self.state.pixel_art_scene = next_scene
+                self.state.mark_local_override("pixel_art_scene", 6000, now_ms)
+                self._pending_settings["pixel_art_scene"] = next_scene
+                self._settings_gen += 1
+                self.speaker_overlay = None
+                self.local_osd = {
+                    "kind": "art",
+                    "mode": next_scene,
+                    "index": next_idx,
+                    "total": 10,
+                    "duration_sec": 1.8,
+                    "remaining_sec": 1.8,
+                    "expires_ms": now_ms + 1800,
+                }
+                self._local_overlay_until_ms = now_ms + 1800
+                self._spawn(self._flush_pending_settings_async())
+            elif mode == "VISUALIZER_ONLY":
+                next_style, next_idx = next_visualizer_style(self.state.visualizer_style)
+                self.state.visualizer_style = next_style
+                self.state.mark_local_override("visualizer_style", 6000, now_ms)
+                self._pending_settings["visualizer_style"] = next_style
+                self._settings_gen += 1
+                self.speaker_overlay = None
+                self.local_osd = {
+                    "kind": "viz_style",
+                    "mode": next_style,
+                    "index": next_idx,
+                    "total": 4,
+                    "duration_sec": 1.8,
+                    "remaining_sec": 1.8,
+                    "expires_ms": now_ms + 1800,
+                }
+                self._local_overlay_until_ms = now_ms + 1800
+                self._spawn(self._flush_pending_settings_async())
+            else:
+                self._button_a_seq += 1
+                self.local_osd = None
+                self.speaker_overlay = {
+                    "active": True,
+                    "speaker_name": "NEXT...",
+                    "is_group": False,
+                    "index": 0,
+                    "total": 1,
+                    "duration_sec": 3.0,
+                    "remaining_sec": 3.0,
+                    "expires_ms": now_ms + 3000,
+                    "message": None,
+                }
+                self._local_overlay_until_ms = now_ms + 3200
+                self._spawn(self._send_button_async("a"))
         elif ev == "a_long":
             next_brt = next_brightness_level(self.state.brightness)
             self.state.brightness = next_brt
@@ -311,11 +360,11 @@ class MatrixApp:
                     "mode": "VISUALIZER",
                     "index": next_idx,
                     "total": 3,
-                    "duration_sec": 3.0,
-                    "remaining_sec": 3.0,
-                    "expires_ms": now_ms + 3000,
+                    "duration_sec": 4.3,
+                    "remaining_sec": 4.3,
+                    "expires_ms": now_ms + 4300,
                 }
-                self._local_overlay_until_ms = now_ms + 3000
+                self._local_overlay_until_ms = now_ms + 4300
             else:
                 self.local_osd = {
                     "kind": "mode",

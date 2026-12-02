@@ -33,6 +33,8 @@ def test_static_ui_and_state_endpoints():
             "art-gallery",
             "mic-sensitivity-slider",
             "VISUALIZER_ONLY",
+            "viz-style-buttons",
+            "quick-viz-style-buttons",
         ):
             assert expected in root_resp.text
 
@@ -164,8 +166,7 @@ def test_hardware_buttons_a_and_b():
         assert s3["overlay"]["mode"] == DisplayMode.VISUALIZER.value
         assert s3["overlay"]["index"] == 0
 
-        # Switch to PIXEL_ART, then press Button A: should switch to VISUALIZER + cycle active speakers only
-        client.post("/api/settings", json={"display_mode": "PIXEL_ART"})
+        # In VISUALIZER mode, Button A cycles active speakers only (never selects idle bedroom)
         seen_ids: list[str] = []
         for _ in range(4):
             resp = client.post("/api/hardware/button/a")
@@ -179,10 +180,31 @@ def test_hardware_buttons_a_and_b():
             assert snap["overlay"]["total"] == 3
             seen_ids.append(snap["settings"]["selected_speaker_id"])
 
-        # Never selects the idle bedroom speaker, wraps smoothly after 3 active speakers
         assert "mock-nest-bedroom" not in seen_ids
         assert len(set(seen_ids[:3])) == 3
         assert seen_ids[3] == seen_ids[0]
+
+        # In PIXEL_ART mode, Button A advances pixel_art_scene and emits art OSD (never touches speakers)
+        client.post("/api/settings", json={"display_mode": "PIXEL_ART", "pixel_art_scene": "MARIO"})
+        art_resp = client.post("/api/hardware/button/a")
+        assert art_resp.status_code == 200
+        art_snap = art_resp.json()
+        assert art_snap["settings"]["display_mode"] == DisplayMode.PIXEL_ART.value
+        assert art_snap["settings"]["pixel_art_scene"] == PixelArtScene.ZELDA_CAVE.value
+        assert art_snap["overlay"]["overlay_type"] == "art"
+        assert art_snap["overlay"]["mode"] == PixelArtScene.ZELDA_CAVE.value
+
+        # In VISUALIZER_ONLY mode, Button A cycles BARS -> MIRROR -> DOTS -> WAVE -> BARS
+        client.post("/api/settings", json={"display_mode": "VISUALIZER_ONLY", "visualizer_style": "BARS"})
+        seen_styles: list[str] = []
+        for _ in range(4):
+            vs_resp = client.post("/api/hardware/button/a")
+            assert vs_resp.status_code == 200
+            vs_snap = vs_resp.json()
+            assert vs_snap["settings"]["display_mode"] == DisplayMode.VISUALIZER_ONLY.value
+            assert vs_snap["overlay"]["overlay_type"] == "viz_style"
+            seen_styles.append(vs_snap["settings"]["visualizer_style"])
+        assert seen_styles == ["MIRROR", "DOTS", "WAVE", "BARS"]
 
 
 def test_switching_to_visualizer_from_idle_speaker_selects_first_active_speaker():
@@ -360,14 +382,14 @@ def test_selecting_visualizer_with_no_active_speakers_emits_no_music_overlay(mon
         s1 = r1.json()
         assert s1["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
         assert s1["overlay"]["overlay_type"] == "no_music"
-        assert s1["overlay"]["duration_sec"] == 3.0
+        assert s1["overlay"]["duration_sec"] == 4.3
 
         np_resp = client.get("/api/device/now-playing")
         assert np_resp.status_code == 200
         np_data = np_resp.json()
         assert np_data["active"] is False
         assert np_data["overlay"]["overlay_type"] == "no_music"
-        assert np_data["overlay"]["duration_sec"] == 3.0
+        assert np_data["overlay"]["duration_sec"] == 4.3
 
         # Re-selecting VISUALIZER while already on VISUALIZER still triggers NO MUSIC
         app.state.controller._overlay_data = None
@@ -382,7 +404,7 @@ def test_selecting_visualizer_with_no_active_speakers_emits_no_music_overlay(mon
         b_snap = b_resp.json()
         assert b_snap["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
         assert b_snap["overlay"]["overlay_type"] == "no_music"
-        assert b_snap["overlay"]["duration_sec"] == 3.0
+        assert b_snap["overlay"]["duration_sec"] == 4.3
 
 
 def test_compact_device_endpoints_for_buttons_and_settings():
@@ -406,16 +428,17 @@ def test_compact_device_endpoints_for_buttons_and_settings():
         assert b_data["overlay"]["overlay_type"] == "mode"
         assert b_data["overlay"]["mode"] == DisplayMode.VISUALIZER_ONLY.value
 
-        # Compact settings endpoint applies partial update and returns DeviceNowPlayingPayload
+        # Compact settings endpoint applies partial update including visualizer_style
         s_resp = client.post(
             "/api/device/settings",
-            json={"display_mode": "PIXEL_ART", "color_theme": "FIRE"},
+            json={"display_mode": "PIXEL_ART", "color_theme": "FIRE", "visualizer_style": "WAVE"},
         )
         assert s_resp.status_code == 200
         s_data = s_resp.json()
         assert "speakers" not in s_data
         assert s_data["display_mode"] == DisplayMode.PIXEL_ART.value
         assert s_data["color_theme"] == ColorTheme.FIRE.value
+        assert s_data["visualizer_style"] == "WAVE"
 
         # Unknown button action returns 400
         bad = client.post("/api/device/button/invalid")

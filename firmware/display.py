@@ -17,6 +17,26 @@ DISPLAY_MODE_ORDER = (
     "PIXEL_ART",
 )
 
+VISUALIZER_STYLE_ORDER = (
+    "BARS",
+    "MIRROR",
+    "DOTS",
+    "WAVE",
+)
+
+PIXEL_ART_SCENE_LABELS = {
+    "AUTO": "AUTO",
+    "MARIO": "MARIO",
+    "ZELDA_CAVE": "ZELDA",
+    "DONKEY_KONG": "DK",
+    "GALAGA": "GALAGA",
+    "SPACE_INVADERS": "INVADERS",
+    "TETRIS": "TETRIS",
+    "PACMAN": "PACMAN",
+    "DUCK_HUNT": "DUCK",
+    "BREAKOUT": "BREAKOUT",
+}
+
 COLOR_THEME_ORDER = (
     "RAINBOW",
     "NEON",
@@ -174,6 +194,39 @@ def next_display_mode(current):
     except ValueError:
         next_idx = 0
     return DISPLAY_MODE_ORDER[next_idx], next_idx
+
+
+def next_visualizer_style(current):
+    """Return `(next_style, next_index)` cycling BARS -> MIRROR -> DOTS -> WAVE."""
+    name = (current or "BARS").strip().upper()
+    try:
+        idx = VISUALIZER_STYLE_ORDER.index(name)
+        next_idx = (idx + 1) % len(VISUALIZER_STYLE_ORDER)
+    except ValueError:
+        next_idx = 0
+    return VISUALIZER_STYLE_ORDER[next_idx], next_idx
+
+
+def next_pixel_art_scene(current, t_sec=0.0):
+    """Return `(next_scene, next_index)` cycling MARIO -> ... -> BREAKOUT -> AUTO."""
+    scenes = pixel_art.PIXEL_ART_CYCLE
+    name = (current or "AUTO").strip().upper()
+    if name == "AUTO":
+        displayed = pixel_art.resolve_scene("AUTO", t_sec)
+        try:
+            idx = scenes.index(displayed)
+        except ValueError:
+            idx = 0
+        next_scene = scenes[(idx + 1) % len(scenes)]
+        return next_scene, scenes.index(next_scene) + 1
+    try:
+        idx = scenes.index(name)
+    except ValueError:
+        return "MARIO", 1
+    if idx + 1 >= len(scenes):
+        return "AUTO", 0
+    next_scene = scenes[idx + 1]
+    return next_scene, idx + 2
 
 
 def wrap_text_3x5(text, max_chars=8, max_lines=3):
@@ -614,6 +667,14 @@ class MatrixDisplay:
             self._draw_no_music_osd(osd, t_sec)
             return
 
+        if kind == "viz_style":
+            self._draw_viz_style_osd(osd, t_sec)
+            return
+
+        if kind == "art":
+            self._draw_art_osd(osd, t_sec)
+            return
+
         line1 = osd.get("line1") or ""
         line2 = osd.get("line2") or ""
         col = tuple(osd.get("color") or (0, 235, 255))
@@ -626,49 +687,143 @@ class MatrixDisplay:
 
     def _draw_no_music_osd(self, osd, t_sec):
         c = self.canvas
-        pulse = 0.78 + 0.22 * math.sin(t_sec * 6.0)
-        amber = (_clamp8(255 * pulse), _clamp8(165 * pulse), 32)
-        crimson = (210, 32, 56)
-        self._draw_corner_brackets(amber, crimson)
+        dur = max(0.01, float(osd.get("duration_sec", 4.3)))
+        rem = max(0.0, float(osd.get("remaining_sec", dur)))
+        elapsed = max(0.0, dur - rem)
+
+        # Phase 1: show YTM VIS mode splash first when total duration > 3.2s
+        if dur > 3.2 and elapsed < 1.6:
+            phase1_osd = {
+                "mode": "VISUALIZER",
+                "index": int(osd.get("index") or 0),
+                "total": int(osd.get("total") or 3),
+                "remaining_sec": max(0.0, 1.6 - elapsed),
+                "duration_sec": 1.6,
+            }
+            self._draw_mode_osd(phase1_osd, t_sec)
+            return
+
+        # Phase 2: Sleeping double eighth-note (♪/♫ + z Z) + NO MUSIC
+        cyan = (0, 220, 255)
+        violet = (145, 95, 255)
+        self._draw_corner_brackets(cyan, violet)
 
         total = min(7, max(1, int(osd.get("total") or 3)))
         active_dot = int(osd.get("index") or 0) % total
         pips_w = total * 3 - 1
         start_x = (MATRIX_WIDTH - pips_w) // 2
         for i in range(total):
-            dot_col = amber if i == active_dot else (44, 52, 72)
+            dot_col = cyan if i == active_dot else (44, 52, 72)
             c.fill_rect(start_x + i * 3, 2, 2, 2, dot_col)
 
-        # Muted YTM badge centered at (15.5, 12.0)
-        cx, cy = 15.5, 12.0
-        for py in range(6, 19):
-            dy = py - cy
-            for px in range(9, 23):
-                dx = px - cx
-                r = math.sqrt(dx * dx + dy * dy)
-                if r <= 6.2:
-                    if 3.7 <= r <= 4.9:
-                        c.set_pixel(px, py, (155, 160, 175))
-                    else:
-                        c.set_pixel(px, py, (130, 18, 34))
+        glow = 0.78 + 0.22 * math.sin(t_sec * 3.0)
+        note_col = (_clamp8(255 * glow), _clamp8(88 * glow), _clamp8(138 * glow))
+        hi_col = (255, 195, 220)
+        c.fill_rect(11, 8, 4, 2, note_col)
+        c.fill_rect(15, 7, 3, 2, note_col)
+        c.fill_rect(11, 10, 1, 6, note_col)
+        c.fill_rect(17, 9, 1, 6, note_col)
+        c.fill_rect(9, 15, 3, 2, note_col)
+        c.set_pixel(10, 17, note_col)
+        c.set_pixel(10, 15, hi_col)
+        c.fill_rect(15, 14, 3, 2, note_col)
+        c.set_pixel(16, 16, note_col)
+        c.set_pixel(16, 14, hi_col)
 
-        tri_rows = ((14, 15), (14, 16), (14, 17), (14, 16), (14, 15))
-        for offset, (x0, x1) in enumerate(tri_rows):
-            c.fill_rect(x0, 10 + offset, x1 - x0 + 1, 1, (165, 170, 185))
+        bob = int(t_sec * 2.5) % 3
+        z_col = (80, 230, 255)
+        zx, zy = 20, 13 - bob
+        c.fill_rect(zx, zy, 3, 1, z_col)
+        c.set_pixel(zx + 1, zy + 1, z_col)
+        c.fill_rect(zx, zy + 2, 3, 1, z_col)
 
-        slash_col = (_clamp8(255 * pulse), _clamp8(170 * pulse), _clamp8(36 * pulse))
-        shadow_col = (18, 8, 12)
-        for step in range(12):
-            sx, sy = 10 + step, 6 + step
-            c.set_pixel(sx - 1, sy, shadow_col)
-            c.set_pixel(sx, sy + 1, shadow_col)
-        for step in range(12):
-            sx, sy = 10 + step, 6 + step
-            c.set_pixel(sx, sy, slash_col)
-            c.set_pixel(sx + 1, sy, slash_col)
+        Z_col = (175, 135, 255)
+        Zx, Zy = 22, 8 - ((bob + 1) % 3)
+        c.fill_rect(Zx, Zy, 4, 1, Z_col)
+        c.set_pixel(Zx + 2, Zy + 1, Z_col)
+        c.set_pixel(Zx + 1, Zy + 2, Z_col)
+        c.fill_rect(Zx, Zy + 3, 4, 1, Z_col)
 
-        c.draw_centered_text("NO MUSIC", 22, (255, 224, 140))
-        self._draw_countdown_bar(osd.get("remaining_sec", 3.0), osd.get("duration_sec", 3.0), amber)
+        c.draw_centered_text("NO MUSIC", 22, (255, 255, 255))
+        phase2_dur = max(0.5, dur - 1.6) if dur > 3.2 else dur
+        self._draw_countdown_bar(rem, phase2_dur, cyan)
+
+    def _draw_viz_style_osd(self, osd, t_sec):
+        c = self.canvas
+        style_name = (osd.get("mode") or "BARS").strip().upper()
+        cyan = (0, 235, 255)
+        magenta = (255, 42, 168)
+        self._draw_corner_brackets(cyan, magenta)
+
+        total = min(7, max(1, int(osd.get("total") or 4)))
+        active_dot = int(osd.get("index") or 0) % total
+        pips_w = total * 3 - 1
+        start_x = (MATRIX_WIDTH - pips_w) // 2
+        for i in range(total):
+            dot_col = cyan if i == active_dot else (44, 52, 72)
+            c.fill_rect(start_x + i * 3, 2, 2, 2, dot_col)
+
+        if style_name == "MIRROR":
+            c.fill_rect(8, 12, 16, 1, (220, 248, 255))
+            heights = (2, 5, 3, 5, 2)
+            for idx, h in enumerate(heights):
+                x = 9 + idx * 3
+                col = cyan if idx % 2 == 0 else magenta
+                c.fill_rect(x, 12 - h, 2, h, col)
+                c.fill_rect(x, 13, 2, h, col)
+        elif style_name == "DOTS":
+            blocks = ((1, 2, 3), (1, 2), (1, 2, 3, 4), (1, 2))
+            for idx, levels in enumerate(blocks):
+                x = 9 + idx * 4
+                for lvl in levels:
+                    py = 19 - lvl * 3
+                    col = (255, 230, 80) if lvl == max(levels) else cyan
+                    c.fill_rect(x, py, 2, 2, col)
+        elif style_name == "WAVE":
+            for x in range(8, 24):
+                wy = 12 + int(round(math.sin(t_sec * 5.0 + x * 0.5) * 4.0))
+                col = (255, 64, 180) if x % 4 < 2 else cyan
+                c.set_pixel(x, wy, (255, 255, 255))
+                if wy < 12:
+                    c.fill_rect(x, wy + 1, 1, 12 - wy, col)
+                elif wy > 12:
+                    c.fill_rect(x, 12, 1, wy - 12, col)
+        else:
+            cols = (
+                (4, cyan),
+                (9, (50, 235, 140)),
+                (6, (255, 220, 40)),
+                (11, magenta),
+                (5, (255, 95, 40)),
+            )
+            for idx, (h, col) in enumerate(cols):
+                x = 9 + idx * 3
+                c.fill_rect(x, 19 - h, 2, h, col)
+
+        c.draw_centered_text(style_name, 22, (255, 255, 255))
+        self._draw_countdown_bar(osd.get("remaining_sec", 1.8), osd.get("duration_sec", 1.8), cyan)
+
+    def _draw_art_osd(self, osd, t_sec):
+        c = self.canvas
+        purple = (195, 65, 255)
+        cyan = (0, 235, 255)
+        self._draw_corner_brackets(purple, cyan)
+
+        total = min(10, max(1, int(osd.get("total") or 10)))
+        active_dot = int(osd.get("index") or 0) % total
+        step = 2 if total > 7 else 3
+        pips_w = (total - 1) * step + (1 if step == 2 else 2)
+        start_x = (MATRIX_WIDTH - pips_w) // 2
+        dot_w = 1 if step == 2 else 2
+        for i in range(total):
+            dot_col = purple if i == active_dot else (44, 52, 72)
+            c.fill_rect(start_x + i * step, 2, dot_w, 2, dot_col)
+
+        raw = (osd.get("mode") or "AUTO").strip().upper()
+        label = PIXEL_ART_SCENE_LABELS.get(raw, raw[:8])
+        c.draw_centered_text("ART", 7, cyan)
+        c.draw_centered_text(label, 16, (255, 255, 255))
+        self._draw_countdown_bar(osd.get("remaining_sec", 1.8), osd.get("duration_sec", 1.8), purple)
 
     def _draw_mode_osd(self, osd, t_sec):
         c = self.canvas
@@ -931,16 +1086,148 @@ class MatrixDisplay:
     def _render_visualizer_only_mode(self, state, bands, peaks, color_theme, t_sec=0.0):
         primary, secondary, accent = self._resolve_palette(state, color_theme)
         rainbow = color_theme == "RAINBOW"
-        self._draw_spectrum_bars(
-            bands=bands,
-            peaks=peaks,
-            top_y=2,
-            bottom_y=30,
-            primary=primary,
-            secondary=secondary,
-            accent=accent,
-            rainbow=rainbow,
-        )
+        style = (state.get("visualizer_style") or "BARS").strip().upper()
+        c = self.canvas
+
+        if style == "MIRROR":
+            any_energy = False
+            for i in range(16):
+                val = bands[i] if i < len(bands) else 0.0
+                if val < 0.0:
+                    val = 0.0
+                elif val > 1.0:
+                    val = 1.0
+                pk = peaks[i] if i < len(peaks) else val
+                if pk < 0.0:
+                    pk = 0.0
+                elif pk > 1.0:
+                    pk = 1.0
+                if val > 0.02 or pk > 0.05:
+                    any_energy = True
+                half_h = int(round(val * 14))
+                x0 = i * 2
+                band_hue = (i / 16.0) * 0.85
+                for offset in range(half_h):
+                    grad = offset / 13.0
+                    if rainbow:
+                        col = hsv_to_rgb(band_hue, 1.0, 0.65 + 0.35 * grad)
+                    else:
+                        col = _lerp_rgb(secondary, primary, grad)
+                    c.set_pixel(x0, 15 - offset, col)
+                    c.set_pixel(x0 + 1, 15 - offset, col)
+                    c.set_pixel(x0, 16 + offset, col)
+                    c.set_pixel(x0 + 1, 16 + offset, col)
+                if pk > 0.08:
+                    pk_off = min(14, int(round(pk * 14)))
+                    pk_col = (255, 255, 255) if rainbow else accent
+                    c.set_pixel(x0, 15 - pk_off, pk_col)
+                    c.set_pixel(x0 + 1, 15 - pk_off, pk_col)
+                    c.set_pixel(x0, 16 + pk_off, pk_col)
+                    c.set_pixel(x0 + 1, 16 + pk_off, pk_col)
+            if not any_energy:
+                for i in range(16):
+                    wave = 0.14 + 0.08 * (0.5 + 0.5 * math.sin(t_sec * 1.8 + i * 0.4))
+                    if rainbow:
+                        col = hsv_to_rgb((i / 16.0) * 0.85, 1.0, wave)
+                    else:
+                        base = _lerp_rgb(secondary, primary, i / 15.0)
+                        col = (_clamp8(base[0] * wave), _clamp8(base[1] * wave), _clamp8(base[2] * wave))
+                    x0 = i * 2
+                    c.set_pixel(x0, 15, col)
+                    c.set_pixel(x0 + 1, 15, col)
+                    c.set_pixel(x0, 16, col)
+                    c.set_pixel(x0 + 1, 16, col)
+            return
+
+        if style == "DOTS":
+            for i in range(16):
+                val = bands[i] if i < len(bands) else 0.0
+                if val < 0.0:
+                    val = 0.0
+                elif val > 1.0:
+                    val = 1.0
+                pk = peaks[i] if i < len(peaks) else val
+                if pk < 0.0:
+                    pk = 0.0
+                elif pk > 1.0:
+                    pk = 1.0
+                n_blocks = int(round(val * 9))
+                x0 = i * 2
+                band_hue = (i / 16.0) * 0.85
+                for b_idx in range(n_blocks):
+                    py = 28 - b_idx * 3
+                    grad = b_idx / 8.0
+                    if rainbow:
+                        col = hsv_to_rgb(band_hue, 1.0, 0.65 + 0.35 * grad)
+                    else:
+                        col = _lerp_rgb(secondary, primary, grad)
+                    c.fill_rect(x0, py, 2, 2, col)
+                if pk > 0.08:
+                    cap_y = max(2, 29 - int(round(pk * 27)))
+                    cap_col = (255, 255, 255) if rainbow else accent
+                    c.set_pixel(x0, cap_y, cap_col)
+                    c.set_pixel(x0 + 1, cap_y, cap_col)
+        elif style == "WAVE":
+            prev_y = None
+            for x in range(MATRIX_WIDTH):
+                pos = x * 15.0 / 31.0
+                idx0 = int(pos)
+                idx1 = min(15, idx0 + 1)
+                frac = pos - idx0
+                v0 = bands[idx0] if idx0 < len(bands) else 0.0
+                v1 = bands[idx1] if idx1 < len(bands) else 0.0
+                amp = v0 + (v1 - v0) * frac
+                if amp < 0.0:
+                    amp = 0.0
+                elif amp > 1.0:
+                    amp = 1.0
+                if amp < 0.02:
+                    y_val = 15 if (x % 2 == 0) else 16
+                    wave_brt = 0.14 + 0.08 * (0.5 + 0.5 * math.sin(t_sec * 1.8 + x * 0.25))
+                    if rainbow:
+                        col = hsv_to_rgb((x / 32.0) * 0.85, 1.0, wave_brt)
+                    else:
+                        base = _lerp_rgb(secondary, primary, x / 31.0)
+                        col = (_clamp8(base[0] * wave_brt), _clamp8(base[1] * wave_brt), _clamp8(base[2] * wave_brt))
+                    c.set_pixel(x, y_val, col)
+                    prev_y = y_val
+                    continue
+
+                osc = math.sin(t_sec * 7.5 + x * 0.42)
+                wy = int(round(15.5 + osc * amp * 13.0))
+                if wy < 2:
+                    wy = 2
+                elif wy > 30:
+                    wy = 30
+                if rainbow:
+                    body_col = hsv_to_rgb((x / 32.0) * 0.85, 1.0, 0.72)
+                    head_col = (255, 255, 255)
+                else:
+                    body_col = _lerp_rgb(secondary, primary, x / 31.0)
+                    head_col = accent
+                if wy < 15:
+                    c.fill_rect(x, wy, 1, 16 - wy, body_col)
+                elif wy > 16:
+                    c.fill_rect(x, 16, 1, wy - 15, body_col)
+                if prev_y is not None and abs(wy - prev_y) > 1:
+                    y_lo = min(wy, prev_y)
+                    y_hi = max(wy, prev_y)
+                    c.fill_rect(x, y_lo, 1, y_hi - y_lo + 1, body_col)
+                c.set_pixel(x, wy, head_col)
+                prev_y = wy
+            return
+        else:
+            self._draw_spectrum_bars(
+                bands=bands,
+                peaks=peaks,
+                top_y=2,
+                bottom_y=30,
+                primary=primary,
+                secondary=secondary,
+                accent=accent,
+                rainbow=rainbow,
+            )
+
         for i in range(16):
             wave = 0.14 + 0.08 * (0.5 + 0.5 * math.sin(t_sec * 1.8 + i * 0.4))
             if rainbow:
@@ -953,8 +1240,8 @@ class MatrixDisplay:
                     _clamp8(base[2] * wave),
                 )
             x0 = i * 2
-            self.canvas.set_pixel(x0, 31, col)
-            self.canvas.set_pixel(x0 + 1, 31, col)
+            c.set_pixel(x0, 31, col)
+            c.set_pixel(x0 + 1, 31, col)
 
     def render_frame(
         self,

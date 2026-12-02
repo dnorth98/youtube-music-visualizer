@@ -852,3 +852,84 @@ def test_matrix_app_coalesces_button_b_and_guards_osd_echo():
     _run_coro(app._flush_pending_settings_async())
     assert app._pending_settings == {}
     assert app.state.display_mode == "VISUALIZER"
+
+
+def test_matrix_app_mode_specific_button_a_in_pixel_art_and_visualizer_only():
+    import main as main_mod
+
+    app = main_mod.MatrixApp.__new__(main_mod.MatrixApp)
+    app.cfg = {"brightness": 0.95}
+    app.config_path = "/tmp/unused.json"
+    app.state = DeviceState()
+    app.speaker_overlay = None
+    app.local_osd = None
+    app.setup_requested = False
+    app._boot_ms = 0
+    app._bg_tasks = set()
+    app._button_inflight = 0
+    app._local_overlay_until_ms = None
+    app._pending_settings = {}
+    app._settings_gen = 0
+    app._settings_flushing = False
+    app._button_a_seq = 0
+
+    spawned = []
+    app._spawn = lambda coro: spawned.append(coro) or None
+
+    class ModeAClient:
+        def __init__(self):
+            self.patches = []
+            self.button_calls = []
+
+        async def update_settings(self, patch):
+            self.patches.append(dict(patch))
+            return {
+                "active": False,
+                "state": "IDLE",
+                "display_mode": app.state.display_mode,
+                "pixel_art_scene": patch.get("pixel_art_scene", app.state.pixel_art_scene),
+                "visualizer_style": patch.get("visualizer_style", app.state.visualizer_style),
+                "active_speaker_count": 0,
+            }
+
+        async def send_button(self, action):
+            self.button_calls.append(action)
+            return None
+
+    app.client = ModeAClient()
+
+    # In PIXEL_ART mode, Button A cycles pixel_art_scene via update_settings (no speaker error)
+    app.state.display_mode = "PIXEL_ART"
+    app.state.pixel_art_scene = "MARIO"
+    app._handle_button_event("a_short", now_ms=1000)
+    assert app.state.pixel_art_scene == "ZELDA_CAVE"
+    assert app.local_osd["kind"] == "art"
+    assert app.local_osd["mode"] == "ZELDA_CAVE"
+    assert app.speaker_overlay is None
+    for coro in spawned:
+        _run_coro(coro)
+    spawned.clear()
+    assert app.client.patches[-1] == {"pixel_art_scene": "ZELDA_CAVE"}
+    assert app.client.button_calls == []
+
+    # In VISUALIZER_ONLY mode, Button A cycles visualizer_style via update_settings
+    app.state.display_mode = "VISUALIZER_ONLY"
+    app.state.visualizer_style = "BARS"
+    app._handle_button_event("a_short", now_ms=2000)
+    assert app.state.visualizer_style == "MIRROR"
+    assert app.local_osd["kind"] == "viz_style"
+    assert app.local_osd["mode"] == "MIRROR"
+    for coro in spawned:
+        _run_coro(coro)
+    spawned.clear()
+    assert app.client.patches[-1] == {"visualizer_style": "MIRROR"}
+    assert app.client.button_calls == []
+
+    # In VISUALIZER mode, Button A calls send_button("a") for speaker cycling
+    app.state.display_mode = "VISUALIZER"
+    app._handle_button_event("a_short", now_ms=3000)
+    assert app.speaker_overlay["speaker_name"] == "NEXT..."
+    for coro in spawned:
+        _run_coro(coro)
+    spawned.clear()
+    assert app.client.button_calls == ["a"]

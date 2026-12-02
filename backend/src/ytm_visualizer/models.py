@@ -88,6 +88,13 @@ class AudioMode(str, Enum):
     OFF = "OFF"
 
 
+class VisualizerStyle(str, Enum):
+    BARS = "BARS"
+    MIRROR = "MIRROR"
+    DOTS = "DOTS"
+    WAVE = "WAVE"
+
+
 class SpeakerOverlay(BaseModel):
     """Temporary full-screen speaker, theme, or mode OSD triggered by buttons or web UI."""
 
@@ -168,6 +175,7 @@ class DeviceNowPlayingPayload(BaseModel):
     color_theme: ColorTheme = ColorTheme.RAINBOW
     pixel_art_scene: PixelArtScene = PixelArtScene.AUTO
     text_style: TextStyle = TextStyle.STATIC
+    visualizer_style: VisualizerStyle = VisualizerStyle.BARS
     brightness: float = Field(default=0.95, ge=0.1, le=1.0)
     mic_sensitivity: float = Field(default=1.0, ge=0.2, le=3.0)
     active_speaker_count: int = 0
@@ -214,6 +222,7 @@ class DeviceRegistrationResponse(BaseModel):
     color_theme: ColorTheme
     pixel_art_scene: PixelArtScene
     text_style: TextStyle
+    visualizer_style: VisualizerStyle = VisualizerStyle.BARS
     selected_speaker_id: str | None = None
     brightness: float
     mic_sensitivity: float = 1.0
@@ -229,6 +238,7 @@ class AppSettings(BaseModel):
     color_theme: ColorTheme = ColorTheme.RAINBOW
     pixel_art_scene: PixelArtScene = PixelArtScene.AUTO
     text_style: TextStyle = TextStyle.STATIC
+    visualizer_style: VisualizerStyle = VisualizerStyle.BARS
     selected_speaker_id: str | None = None
     youtube_music_only: bool = True
     audio_mode: AudioMode = AudioMode.SIMULATED
@@ -244,6 +254,7 @@ class SettingsUpdate(BaseModel):
     color_theme: ColorTheme | None = None
     pixel_art_scene: PixelArtScene | None = None
     text_style: TextStyle | None = None
+    visualizer_style: VisualizerStyle | None = None
     selected_speaker_id: str | None = None
     youtube_music_only: bool | None = None
     audio_mode: AudioMode | None = None

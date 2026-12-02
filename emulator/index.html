@@ -75,8 +75,8 @@
               <button type="button" id="btn-hw-a" class="hw-btn" title="Shortcut: A">
                 <span class="hw-cap">A</span>
                 <span class="hw-label">
-                  <strong>Speaker</strong>
-                  <small>Cycle active</small>
+                  <strong id="hw-a-title">Speaker</strong>
+                  <small id="hw-a-sub">Cycle active</small>
                 </span>
               </button>
               <button type="button" id="btn-hw-b" class="hw-btn" title="Shortcut: B">
@@ -146,6 +146,16 @@
                     <span id="np-pos">00:00</span>
                     <span id="np-dur">00:00</span>
                   </div>
+                </div>
+              </div>
+
+              <div id="quick-viz-style-wrap" class="viz-style-inline hidden">
+                <div class="field-label">Visualizer Style</div>
+                <div class="segmented four-up compact" id="quick-viz-style-buttons">
+                  <button type="button" data-viz-style="BARS" class="seg-btn active">Bars</button>
+                  <button type="button" data-viz-style="MIRROR" class="seg-btn">Mirror</button>
+                  <button type="button" data-viz-style="DOTS" class="seg-btn">Dots</button>
+                  <button type="button" data-viz-style="WAVE" class="seg-btn">Wave</button>
                 </div>
               </div>
 
@@ -285,6 +295,14 @@
             <button type="button" data-text-style="SCROLL" class="seg-btn">
               Scroll
             </button>
+          </div>
+
+          <div class="field-label spaced-top">Visualizer Only Style</div>
+          <div class="segmented four-up" id="viz-style-buttons">
+            <button type="button" data-viz-style="BARS" class="seg-btn active">Bars</button>
+            <button type="button" data-viz-style="MIRROR" class="seg-btn">Mirror</button>
+            <button type="button" data-viz-style="DOTS" class="seg-btn">Dots</button>
+            <button type="button" data-viz-style="WAVE" class="seg-btn">Wave</button>
           </div>
         </div>
 

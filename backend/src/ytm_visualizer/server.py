@@ -37,6 +37,7 @@ from .models import (
     SpeakerInfo,
     SpeakerOverlay,
     StateSnapshot,
+    VisualizerStyle,
 )
 from .pixel_art import PIXEL_ART_CATALOG, PIXEL_ART_CYCLE, render_pixel_art, resolve_scene
 from .renderer import (
@@ -62,6 +63,13 @@ COLOR_THEME_CYCLE: tuple[ColorTheme, ...] = (
     ColorTheme.OCEAN,
     ColorTheme.YTM_RED,
 )
+VISUALIZER_STYLE_CYCLE: tuple[VisualizerStyle, ...] = (
+    VisualizerStyle.BARS,
+    VisualizerStyle.MIRROR,
+    VisualizerStyle.DOTS,
+    VisualizerStyle.WAVE,
+)
+NO_MUSIC_TOTAL_SEC = 4.3
 
 
 def _resolve_emulator_dir() -> Path:
@@ -152,8 +160,45 @@ class VisualizerController:
             "is_group": False,
             "index": 0,
             "total": len(DISPLAY_MODE_CYCLE),
-            "duration_sec": 3.0,
-            "expires_mono": time.monotonic() + 3.0,
+            "duration_sec": NO_MUSIC_TOTAL_SEC,
+            "expires_mono": time.monotonic() + NO_MUSIC_TOTAL_SEC,
+            "message": None,
+        }
+
+    @staticmethod
+    def _make_art_overlay(scene: PixelArtScene) -> dict[str, Any]:
+        if scene == PixelArtScene.AUTO:
+            idx = 0
+        elif scene in PIXEL_ART_CYCLE:
+            idx = PIXEL_ART_CYCLE.index(scene) + 1
+        else:
+            idx = 0
+        return {
+            "overlay_type": "art",
+            "speaker_name": "",
+            "theme": None,
+            "mode": scene.value,
+            "is_group": False,
+            "index": idx,
+            "total": len(PIXEL_ART_CYCLE) + 1,
+            "duration_sec": 1.8,
+            "expires_mono": time.monotonic() + 1.8,
+            "message": None,
+        }
+
+    @staticmethod
+    def _make_viz_style_overlay(style: VisualizerStyle) -> dict[str, Any]:
+        idx = VISUALIZER_STYLE_CYCLE.index(style) if style in VISUALIZER_STYLE_CYCLE else 0
+        return {
+            "overlay_type": "viz_style",
+            "speaker_name": "",
+            "theme": None,
+            "mode": style.value,
+            "is_group": False,
+            "index": idx,
+            "total": len(VISUALIZER_STYLE_CYCLE),
+            "duration_sec": 1.8,
+            "expires_mono": time.monotonic() + 1.8,
             "message": None,
         }
 
@@ -213,9 +258,25 @@ class VisualizerController:
                         "message": None,
                     }
             if "pixel_art_scene" in fields and update.pixel_art_scene is not None:
+                art_changed = update.pixel_art_scene != self.settings.pixel_art_scene
                 self.settings.pixel_art_scene = update.pixel_art_scene
+                if (
+                    art_changed
+                    and self.settings.display_mode == DisplayMode.PIXEL_ART
+                    and "display_mode" not in fields
+                ):
+                    self._overlay_data = self._make_art_overlay(update.pixel_art_scene)
             if "text_style" in fields and update.text_style is not None:
                 self.settings.text_style = update.text_style
+            if "visualizer_style" in fields and update.visualizer_style is not None:
+                style_changed = update.visualizer_style != self.settings.visualizer_style
+                self.settings.visualizer_style = update.visualizer_style
+                if (
+                    style_changed
+                    and self.settings.display_mode == DisplayMode.VISUALIZER_ONLY
+                    and "display_mode" not in fields
+                ):
+                    self._overlay_data = self._make_viz_style_overlay(update.visualizer_style)
             if "selected_speaker_id" in fields:
                 changed = update.selected_speaker_id != self.settings.selected_speaker_id
                 self.settings.selected_speaker_id = update.selected_speaker_id
@@ -258,8 +319,40 @@ class VisualizerController:
             return self.settings.model_copy(deep=True)
 
     def press_button_a(self) -> StateSnapshot:
-        """Hardware Button A: cycle active speakers and flash a 2.5s speaker OSD."""
+        """Hardware Button A: mode-specific short-press (speaker / scene / viz style)."""
+        t_sec = time.monotonic() - self._start_mono
         with self._lock:
+            mode = self.settings.display_mode
+            if mode == DisplayMode.PIXEL_ART:
+                cur = self.settings.pixel_art_scene
+                if cur == PixelArtScene.AUTO:
+                    displayed = resolve_scene(cur, t_sec)
+                    idx = PIXEL_ART_CYCLE.index(displayed)
+                    self.settings.pixel_art_scene = PIXEL_ART_CYCLE[
+                        (idx + 1) % len(PIXEL_ART_CYCLE)
+                    ]
+                else:
+                    idx = PIXEL_ART_CYCLE.index(cur)
+                    if idx + 1 >= len(PIXEL_ART_CYCLE):
+                        self.settings.pixel_art_scene = PixelArtScene.AUTO
+                    else:
+                        self.settings.pixel_art_scene = PIXEL_ART_CYCLE[idx + 1]
+                self._overlay_data = self._make_art_overlay(self.settings.pixel_art_scene)
+                self.config_store.save(self.settings)
+                return self.get_snapshot()
+
+            if mode == DisplayMode.VISUALIZER_ONLY:
+                cur_style = self.settings.visualizer_style
+                try:
+                    idx = VISUALIZER_STYLE_CYCLE.index(cur_style)
+                    next_style = VISUALIZER_STYLE_CYCLE[(idx + 1) % len(VISUALIZER_STYLE_CYCLE)]
+                except ValueError:
+                    next_style = VISUALIZER_STYLE_CYCLE[0]
+                self.settings.visualizer_style = next_style
+                self._overlay_data = self._make_viz_style_overlay(next_style)
+                self.config_store.save(self.settings)
+                return self.get_snapshot()
+
             settings = self.settings.model_copy(deep=True)
         speakers = (
             self.mock_source.get_speakers()
@@ -381,6 +474,7 @@ class VisualizerController:
             color_theme=settings.color_theme,
             pixel_art_scene=settings.pixel_art_scene,
             text_style=settings.text_style,
+            visualizer_style=settings.visualizer_style,
             selected_speaker_id=settings.selected_speaker_id,
             brightness=settings.brightness,
             mic_sensitivity=settings.mic_sensitivity,
@@ -529,6 +623,7 @@ class VisualizerController:
             color_theme=settings.color_theme,
             pixel_art_scene=settings.pixel_art_scene,
             text_style=settings.text_style,
+            visualizer_style=settings.visualizer_style,
             brightness=settings.brightness,
             mic_sensitivity=settings.mic_sensitivity,
             active_speaker_count=active_count,
@@ -563,6 +658,7 @@ class VisualizerController:
             t_sec=t_sec,
             brightness=settings.brightness,
             text_style=settings.text_style,
+            visualizer_style=settings.visualizer_style,
         )
         snapshot = self._build_snapshot(settings, speakers, active_count, np, overlay, current_art)
         return rgb, t_sec, snapshot
@@ -783,6 +879,7 @@ def create_app(
                     snapshot.settings.color_theme,
                     snapshot.settings.pixel_art_scene,
                     snapshot.settings.text_style,
+                    snapshot.settings.visualizer_style,
                     snapshot.settings.audio_mode,
                     snapshot.settings.brightness,
                     snapshot.settings.mic_sensitivity,

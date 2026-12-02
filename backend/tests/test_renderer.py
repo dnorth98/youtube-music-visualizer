@@ -20,6 +20,7 @@ from ytm_visualizer.models import (
     SourceMode,
     SpeakerOverlay,
     TextStyle,
+    VisualizerStyle,
 )
 from ytm_visualizer.pixel_art import (
     PIXEL_ART_CATALOG,
@@ -378,25 +379,151 @@ def test_mode_switch_icon_overlays_and_theme_overlay():
         )
         assert any(b > 0 for b in t_frame[19 * 32 * 3 : 23 * 32 * 3])
 
-    # "no_music" OSD renders muted YTM badge + pulsing slash, "NO MUSIC" text, pips & countdown
-    no_music_osd = SpeakerOverlay(
-        active=True,
-        overlay_type="no_music",
-        mode=DisplayMode.VISUALIZER.value,
-        index=0,
-        total=3,
-        remaining_sec=2.0,
-        duration_sec=3.0,
+    # Two-phase "no_music" OSD: Phase 1 shows YTM VIS intro, Phase 2 shows sleeping note + z Z
+    p1 = renderer.render(
+        idle_np,
+        None,
+        zeros,
+        zeros,
+        DisplayMode.VISUALIZER,
+        ColorTheme.RAINBOW,
+        PixelArtScene.AUTO,
+        SpeakerOverlay(
+            active=True,
+            overlay_type="no_music",
+            mode=DisplayMode.VISUALIZER.value,
+            index=0,
+            total=3,
+            remaining_sec=3.8,
+            duration_sec=4.3,
+        ),
+        t_sec=0.0,
     )
-    nm_a = renderer.render(
-        idle_np, None, zeros, zeros, DisplayMode.VISUALIZER, ColorTheme.RAINBOW, PixelArtScene.AUTO, no_music_osd, t_sec=0.0
+    p2_a = renderer.render(
+        idle_np,
+        None,
+        zeros,
+        zeros,
+        DisplayMode.VISUALIZER,
+        ColorTheme.RAINBOW,
+        PixelArtScene.AUTO,
+        SpeakerOverlay(
+            active=True,
+            overlay_type="no_music",
+            mode=DisplayMode.VISUALIZER.value,
+            index=0,
+            total=3,
+            remaining_sec=1.5,
+            duration_sec=4.3,
+        ),
+        t_sec=0.0,
     )
-    nm_b = renderer.render(
-        idle_np, None, zeros, zeros, DisplayMode.VISUALIZER, ColorTheme.RAINBOW, PixelArtScene.AUTO, no_music_osd, t_sec=0.25
+    p2_b = renderer.render(
+        idle_np,
+        None,
+        zeros,
+        zeros,
+        DisplayMode.VISUALIZER,
+        ColorTheme.RAINBOW,
+        PixelArtScene.AUTO,
+        SpeakerOverlay(
+            active=True,
+            overlay_type="no_music",
+            mode=DisplayMode.VISUALIZER.value,
+            index=0,
+            total=3,
+            remaining_sec=1.5,
+            duration_sec=4.3,
+        ),
+        t_sec=0.45,
     )
-    assert len(nm_a) == FRAME_BYTE_LEN
-    assert any(b > 0 for b in nm_a[2 * 32 * 3 : 3 * 32 * 3])
-    assert any(b > 0 for b in nm_a[6 * 32 * 3 : 19 * 32 * 3])
-    assert any(b > 0 for b in nm_a[22 * 32 * 3 : 27 * 32 * 3])
-    assert any(b > 0 for b in nm_a[30 * 32 * 3 : 31 * 32 * 3])
-    assert nm_a != nm_b
+    assert len(p1) == FRAME_BYTE_LEN
+    assert p1 != p2_a
+    assert p2_a != p2_b
+    assert any(b > 0 for b in p2_a[2 * 32 * 3 : 3 * 32 * 3])
+    assert any(b > 0 for b in p2_a[6 * 32 * 3 : 19 * 32 * 3])
+    assert any(b > 0 for b in p2_a[22 * 32 * 3 : 27 * 32 * 3])
+    assert any(b > 0 for b in p2_a[30 * 32 * 3 : 31 * 32 * 3])
+
+    # viz_style and art OSDs render non-blank icons/labels + countdown bar
+    for idx, style in enumerate(VisualizerStyle):
+        vs_frame = renderer.render(
+            idle_np,
+            None,
+            zeros,
+            zeros,
+            DisplayMode.VISUALIZER_ONLY,
+            ColorTheme.NEON,
+            PixelArtScene.AUTO,
+            SpeakerOverlay(
+                active=True,
+                overlay_type="viz_style",
+                mode=style.value,
+                index=idx,
+                total=4,
+                remaining_sec=1.2,
+                duration_sec=1.8,
+            ),
+            t_sec=0.3,
+        )
+        assert any(b > 0 for b in vs_frame[7 * 32 * 3 : 19 * 32 * 3])
+        assert any(b > 0 for b in vs_frame[30 * 32 * 3 : 31 * 32 * 3])
+
+    art_frame = renderer.render(
+        idle_np,
+        None,
+        zeros,
+        zeros,
+        DisplayMode.PIXEL_ART,
+        ColorTheme.RAINBOW,
+        PixelArtScene.GALAGA,
+        SpeakerOverlay(
+            active=True,
+            overlay_type="art",
+            mode=PixelArtScene.GALAGA.value,
+            index=4,
+            total=10,
+            remaining_sec=1.2,
+            duration_sec=1.8,
+        ),
+        t_sec=0.2,
+    )
+    assert any(b > 0 for b in art_frame[16 * 32 * 3 : 21 * 32 * 3])
+    assert any(b > 0 for b in art_frame[30 * 32 * 3 : 31 * 32 * 3])
+
+    # All 4 VisualizerStyle renders (BARS, MIRROR, DOTS, WAVE) produce distinct non-blank frames
+    bands = [0.65] * 16
+    active_frames = [
+        renderer.render(
+            idle_np,
+            None,
+            bands,
+            bands,
+            DisplayMode.VISUALIZER_ONLY,
+            ColorTheme.NEON,
+            PixelArtScene.AUTO,
+            None,
+            t_sec=0.5,
+            brightness=1.0,
+            visualizer_style=style,
+        )
+        for style in VisualizerStyle
+    ]
+    assert len(set(active_frames)) == 4
+    for fr in active_frames:
+        assert any(b > 0 for b in fr)
+    for style in VisualizerStyle:
+        silent = renderer.render(
+            idle_np,
+            None,
+            zeros,
+            zeros,
+            DisplayMode.VISUALIZER_ONLY,
+            ColorTheme.NEON,
+            PixelArtScene.AUTO,
+            None,
+            t_sec=0.5,
+            brightness=1.0,
+            visualizer_style=style,
+        )
+        assert any(b > 0 for b in silent)

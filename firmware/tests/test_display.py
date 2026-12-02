@@ -5,9 +5,12 @@ from display import (
     DISPLAY_MODE_ORDER,
     FRAME_BYTE_LEN,
     MatrixDisplay,
+    VISUALIZER_STYLE_ORDER,
     next_brightness_level,
     next_color_theme,
     next_display_mode,
+    next_pixel_art_scene,
+    next_visualizer_style,
     rotate_xy,
     wrap_text_3x5,
 )
@@ -225,7 +228,23 @@ def test_speaker_brightness_theme_mode_setup_and_wifi_screens():
     assert any(b > 0 for b in wifi_0)
     assert wifi_0 != wifi_1  # animated radar arcs advance over time
 
-    # "no_music" OSD renders muted YTM badge + pulsing slash, "NO MUSIC" label & amber countdown bar
+    # Two-phase "no_music" OSD: Phase 1 shows YTM VIS intro (remaining=3.8/4.3),
+    # Phase 2 shows sleeping music note + animated floating z Z (remaining=1.5/4.3)
+    nm_p1 = bytes(
+        disp.render_frame(
+            dict(base, active=False),
+            [0.0] * 16,
+            t_sec=0.0,
+            local_osd={
+                "kind": "no_music",
+                "mode": "VISUALIZER",
+                "index": 0,
+                "total": 3,
+                "remaining_sec": 3.8,
+                "duration_sec": 4.3,
+            },
+        )
+    )
     nm_a = bytes(
         disp.render_frame(
             dict(base, active=False),
@@ -236,8 +255,8 @@ def test_speaker_brightness_theme_mode_setup_and_wifi_screens():
                 "mode": "VISUALIZER",
                 "index": 0,
                 "total": 3,
-                "remaining_sec": 2.0,
-                "duration_sec": 3.0,
+                "remaining_sec": 1.5,
+                "duration_sec": 4.3,
             },
         )
     )
@@ -245,22 +264,63 @@ def test_speaker_brightness_theme_mode_setup_and_wifi_screens():
         disp.render_frame(
             dict(base, active=False),
             [0.0] * 16,
-            t_sec=0.25,
+            t_sec=0.45,
             local_osd={
                 "kind": "no_music",
                 "mode": "VISUALIZER",
                 "index": 0,
                 "total": 3,
-                "remaining_sec": 2.0,
-                "duration_sec": 3.0,
+                "remaining_sec": 1.5,
+                "duration_sec": 4.3,
             },
         )
     )
-    assert len(nm_a) == FRAME_BYTE_LEN
+    assert len(nm_p1) == FRAME_BYTE_LEN
+    assert nm_p1 != nm_a
     assert sum(_px(nm_a, 12, 2)) > 0  # first pagination pip lit
     assert any(b > 0 for b in nm_a[22 * 32 * 3 : 27 * 32 * 3])  # "NO MUSIC" text
     assert sum(_px(nm_a, 1, 30)) > 0  # countdown bar lit
-    assert nm_a != nm_b  # pulsing slash & brackets animate over time
+    assert nm_a != nm_b  # animated floating z Z
+
+    # All 4 Visualizer Only styles (BARS, MIRROR, DOTS, WAVE) & helper cycles
+    assert next_visualizer_style("BARS") == ("MIRROR", 1)
+    assert next_visualizer_style("WAVE") == ("BARS", 0)
+    assert next_pixel_art_scene("MARIO") == ("ZELDA_CAVE", 2)
+    assert next_pixel_art_scene("BREAKOUT") == ("AUTO", 0)
+
+    style_frames = [
+        bytes(
+            disp.render_frame(
+                {"active": False, "display_mode": "VISUALIZER_ONLY", "color_theme": "NEON", "visualizer_style": st, "brightness": 1.0},
+                bands=[0.65] * 16,
+                peaks=[0.65] * 16,
+                t_sec=0.5,
+            )
+        )
+        for st in VISUALIZER_STYLE_ORDER
+    ]
+    assert len(set(style_frames)) == 4
+
+    for idx, st in enumerate(VISUALIZER_STYLE_ORDER):
+        vs_buf = bytes(
+            disp.render_frame(
+                base,
+                [0.0] * 16,
+                t_sec=0.3,
+                local_osd={"kind": "viz_style", "mode": st, "index": idx, "total": 4, "remaining_sec": 1.2, "duration_sec": 1.8},
+            )
+        )
+        assert any(b > 0 for b in vs_buf[7 * 32 * 3 : 19 * 32 * 3])
+
+    art_buf = bytes(
+        disp.render_frame(
+            base,
+            [0.0] * 16,
+            t_sec=0.2,
+            local_osd={"kind": "art", "mode": "GALAGA", "index": 4, "total": 10, "remaining_sec": 1.2, "duration_sec": 1.8},
+        )
+    )
+    assert any(b > 0 for b in art_buf[16 * 32 * 3 : 21 * 32 * 3])
 
     # Both "NO ACTIVE" ("NO ACTIVE SPEAKERS") and verbatim status messages ("NO REPLY") render
     for msg_text in ("NO ACTIVE", "NO REPLY"):
