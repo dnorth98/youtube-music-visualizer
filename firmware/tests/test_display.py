@@ -322,6 +322,27 @@ def test_speaker_brightness_theme_mode_setup_and_wifi_screens():
     )
     assert any(b > 0 for b in art_buf[16 * 32 * 3 : 21 * 32 * 3])
 
+    auto_a = bytes(
+        disp.render_frame(
+            base,
+            [0.0] * 16,
+            t_sec=0.0,
+            local_osd={"kind": "art", "mode": "AUTO", "index": 0, "total": 10, "remaining_sec": 1.2, "duration_sec": 1.8},
+        )
+    )
+    auto_b = bytes(
+        disp.render_frame(
+            base,
+            [0.0] * 16,
+            t_sec=0.25,
+            local_osd={"kind": "art", "mode": "AUTO", "index": 0, "total": 10, "remaining_sec": 1.2, "duration_sec": 1.8},
+        )
+    )
+    assert any(b > 0 for b in auto_a[7 * 32 * 3 : 18 * 32 * 3])
+    assert any(b > 0 for b in auto_a[22 * 32 * 3 : 27 * 32 * 3])
+    assert sum(_px(auto_a, 1, 30)) > 0
+    assert auto_a != auto_b
+
     # Both "NO ACTIVE" ("NO ACTIVE SPEAKERS") and verbatim status messages ("NO REPLY") render
     for msg_text in ("NO ACTIVE", "NO REPLY"):
         msg_buf = bytes(

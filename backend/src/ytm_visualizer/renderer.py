@@ -528,6 +528,37 @@ class MatrixRenderer:
                 x = 9 + idx * 3
                 c.fill_rect(x, 19 - h, 2, h, col)
 
+    def _draw_auto_cycle_icon(self, t_sec: float) -> None:
+        """Draw animated dual chasing cycling-arrows icon in y=7..17."""
+        c = self.canvas
+        mint = (40, 245, 165)
+        cyan = (0, 235, 255)
+        top_arc = (
+            (10, 11), (10, 10), (11, 9), (12, 8), (13, 7),
+            (14, 7), (15, 7), (16, 7), (17, 7), (18, 8), (19, 9),
+        )
+        bot_arc = (
+            (21, 13), (21, 14), (20, 15), (19, 16), (18, 17),
+            (17, 17), (16, 17), (15, 17), (14, 17), (13, 16), (12, 15),
+        )
+        for ax, ay in top_arc:
+            c.set_pixel(ax, ay, cyan)
+        for ax, ay in ((20, 10), (20, 9), (20, 8), (19, 10), (18, 10)):
+            c.set_pixel(ax, ay, cyan)
+        for ax, ay in bot_arc:
+            c.set_pixel(ax, ay, mint)
+        for ax, ay in ((11, 14), (11, 15), (11, 16), (12, 14), (13, 14)):
+            c.set_pixel(ax, ay, mint)
+
+        n_pts = len(top_arc)
+        pos = int(t_sec * 10.0) % n_pts
+        prev_pos = (pos - 1) % n_pts
+        for arc in (top_arc, bot_arc):
+            px1, py1 = arc[pos]
+            px0, py0 = arc[prev_pos]
+            c.set_pixel(px1, py1, (255, 255, 255))
+            c.set_pixel(px0, py0, (255, 255, 255))
+
     def _draw_mode_icon_turntable(self, t_sec: float) -> None:
         """Draw spinning vinyl turntable deck in y=7..18."""
         c = self.canvas
@@ -655,16 +686,29 @@ class MatrixRenderer:
             return
 
         if overlay_type == "art" and getattr(overlay, "mode", None):
-            purple = (195, 65, 255)
-            cyan = (0, 235, 255)
-            self._draw_corner_brackets(purple, cyan)
-
+            raw = str(overlay.mode).upper()
             total = min(10, max(1, overlay.total or 10))
             active_dot = (overlay.index if overlay.total else 0) % total
             step = 2 if total > 7 else 3
             dot_w = 1 if step == 2 else 2
             pips_w = (total - 1) * step + dot_w
             start_x = (MATRIX_WIDTH - pips_w) // 2
+
+            if raw == "AUTO":
+                mint = (40, 245, 165)
+                cyan = (0, 225, 255)
+                self._draw_corner_brackets(mint, cyan)
+                for i in range(total):
+                    dot_col = mint if i == active_dot else (44, 52, 72)
+                    c.fill_rect(start_x + i * step, 2, dot_w, 2, dot_col)
+                self._draw_auto_cycle_icon(t_sec)
+                c.draw_centered_text("AUTO", 22, (255, 255, 255))
+                self._draw_countdown_bar(overlay.remaining_sec, overlay.duration_sec, mint)
+                return
+
+            purple = (195, 65, 255)
+            cyan = (0, 235, 255)
+            self._draw_corner_brackets(purple, cyan)
             for i in range(total):
                 dot_col = purple if i == active_dot else (44, 52, 72)
                 c.fill_rect(start_x + i * step, 2, dot_w, 2, dot_col)
@@ -681,7 +725,6 @@ class MatrixRenderer:
                 "DUCK_HUNT": "DUCK",
                 "BREAKOUT": "BREAKOUT",
             }
-            raw = str(overlay.mode).upper()
             label = scene_labels.get(raw, raw[:8])
             c.draw_centered_text("ART", 7, cyan)
             c.draw_centered_text(label, 16, (255, 255, 255))

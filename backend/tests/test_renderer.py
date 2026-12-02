@@ -491,6 +491,49 @@ def test_mode_switch_icon_overlays_and_theme_overlay():
     assert any(b > 0 for b in art_frame[16 * 32 * 3 : 21 * 32 * 3])
     assert any(b > 0 for b in art_frame[30 * 32 * 3 : 31 * 32 * 3])
 
+    auto_a = renderer.render(
+        idle_np,
+        None,
+        zeros,
+        zeros,
+        DisplayMode.PIXEL_ART,
+        ColorTheme.RAINBOW,
+        PixelArtScene.AUTO,
+        SpeakerOverlay(
+            active=True,
+            overlay_type="art",
+            mode=PixelArtScene.AUTO.value,
+            index=0,
+            total=10,
+            remaining_sec=1.2,
+            duration_sec=1.8,
+        ),
+        t_sec=0.0,
+    )
+    auto_b = renderer.render(
+        idle_np,
+        None,
+        zeros,
+        zeros,
+        DisplayMode.PIXEL_ART,
+        ColorTheme.RAINBOW,
+        PixelArtScene.AUTO,
+        SpeakerOverlay(
+            active=True,
+            overlay_type="art",
+            mode=PixelArtScene.AUTO.value,
+            index=0,
+            total=10,
+            remaining_sec=1.2,
+            duration_sec=1.8,
+        ),
+        t_sec=0.25,
+    )
+    assert any(b > 0 for b in auto_a[7 * 32 * 3 : 18 * 32 * 3])
+    assert any(b > 0 for b in auto_a[22 * 32 * 3 : 27 * 32 * 3])
+    assert any(b > 0 for b in auto_a[30 * 32 * 3 : 31 * 32 * 3])
+    assert auto_a != auto_b
+
     # All 4 VisualizerStyle renders (BARS, MIRROR, DOTS, WAVE) produce distinct non-blank frames
     bands = [0.65] * 16
     active_frames = [
