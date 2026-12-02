@@ -23,8 +23,8 @@ module part_geom() {
     }
     else if (part == "cap")
         mirror([1, 0, 0]) for (i = [0 : 1])
-            translate([side_wall_in_x - side_cap_flange_t, side_btn_ys[i], side_btn_z])
-                rotate([0, 90, 0]) side_button_cap(i == 0 ? 1 : 2);
+            translate([side_wall_in_x, side_btn_ys[i], side_btn_z])
+                side_button_snap(i == 0 ? 1 : 2);
     else if (part == "switch")
         mirror([1, 0, 0]) for (y = side_btn_ys) {
             translate([sw_body_back_x, y - sw_body_w / 2, side_btn_z - sw_body_w / 2])

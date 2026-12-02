@@ -40,44 +40,50 @@ shell_h_bot_0   = -126.0;   // -Y bottom chin edge at Z=0 (-30.0 mm chin -> 240 
 shell_r         = 14.0;     // Soft Neo-Retro corner radius
 tilt_deg        = 10.0;     // Integrated upward desk viewing tilt
 
-// --- Accent Frame (burnt orange, GLUE-FREE, loaded from the BACK) ---
-// The orange part is a window frame. Its 2 mm front band fills a matching
-// opening in the bezel, flush with the face. Behind that, a 45-deg chamfered
-// flange bears on a matching 45-deg seat in the shell, so it cannot come out
-// the front. The diffuser + grid sit inside a locating rim on the frame's back,
-// and the LED panel (screwed to the rear cover) clamps the whole stack
-// forward: panel -> grid -> diffuser -> frame -> shell seat. No glue.
+// --- Accent Frame (burnt orange, GLUE-FREE, front-loading snap-in) ---
+// Fits the already-printed 01_main_shell.stl without any shell reprint:
+//   - Front band (199.4 mm) + rear wall (199.0 mm) slide straight in from the
+//     FRONT through the shell's 199.8 mm bezel opening.
+//   - 4 midpoint 45-deg snap ridges (201.4 mm peak at Z = 3.4) flex the frame
+//     sides inward ~0.8 mm during insertion and click open into the shell's
+//     203.4 mm 45-deg undercut groove.
+//   - Rear locating rim (Z = 3.8 .. 5.2 mm) centers the diffuser & pixel grid.
 front_lip_t     = 2.0;      // Bezel face thickness = frame band thickness
 window_w        = 191.6;    // Display window (frame inner edge, reveals all 32x32 pixels)
 window_h        = 191.6;
 window_r        = 1.2;
 
-frame_open_w    = 199.8;    // Bezel opening for the frame's front band
+frame_open_w    = 199.8;    // Already-printed shell bezel opening
 frame_open_r    = 5.3;
-frame_seat_w    = 203.4;    // Seat outer width at the back of the 45-deg chamfer
+frame_seat_w    = 203.4;    // Already-printed shell 45-deg undercut width
 frame_seat_r    = 7.1;
 frame_clear     = 0.2;      // Per-side clearance frame <-> shell
 frame_band_w    = frame_open_w - 2 * frame_clear;  // 199.4
 frame_band_r    = frame_open_r - frame_clear;
-frame_flange_w  = frame_seat_w - 2 * frame_clear;  // 203.0
+frame_body_back_w = 199.0;  // Z = 2.0 .. 3.8 body width (clears 199.8 mm opening)
+frame_body_back_r = 4.9;
+frame_snap_peak_w = 201.4;  // +-100.70 mm ridge peak at Z = 3.4 (0.8 mm catch/side)
+frame_snap_len    = 24.0;   // Length of each midpoint snap ridge
+frame_flange_w  = frame_seat_w - 2 * frame_clear;  // Legacy alias
 frame_flange_r  = frame_seat_r - frame_clear;
 frame_chamfer_t = (frame_seat_w - frame_open_w) / 2; // 1.8 mm (45 deg)
 frame_rim_in_w  = rabbet_w;                         // 196.4 (diffuser/grid locate inside)
 frame_rim_out_w = 198.6;
+frame_rim_end   = 5.2;                              // Rear locating rim end Z
 
 // --- Z-Stack Depths (Front Z = 0 -> Back +Z) ---
 z_frame_back      = front_lip_t + frame_chamfer_t;    // 3.8 mm
 z_diffuser_front  = z_frame_back;                     // 3.8 mm
 z_diffuser_end    = z_diffuser_front + diffuser_t;    // 4.4 mm
-z_grid_flange_end = z_diffuser_end + grid_flange_t;   // 5.6 mm (= frame rim height)
+z_grid_flange_end = z_diffuser_end + grid_flange_t;   // 5.6 mm
 z_grid_back       = z_diffuser_end + grid_depth;      // 8.4 mm
 z_rabbet_chamfer  = z_frame_back + (frame_seat_w - panel_pocket_w) / 2; // 9.2 mm
 z_panel_front     = z_grid_back;                      // 8.4 mm
 z_panel_back      = z_panel_front + panel_d;          // 21.2 mm
 rear_cavity_d     = 26.0;                               // Exact UGREEN adapter clearance
-z_cover_in        = z_panel_back + rear_cavity_d;       // 46.7 mm
+z_cover_in        = z_panel_back + rear_cavity_d;       // 47.2 mm (matches printed shell 46.7..47.2)
 cover_t           = 2.5;                                // Rear cover plate thickness
-z_cover_out       = z_cover_in + cover_t;               // 49.2 mm
+z_cover_out       = z_cover_in + cover_t;               // 49.7 mm
 z_heel_end        = 68.0;                               // Integrated stabilizer heel rear
 
 // --- Rear Cover & Fasteners (7 x M3x12 into panel inserts, 4 x M3x8 into heat-set inserts) ---
@@ -105,18 +111,24 @@ corner_boss_d      = 10.0;  // >= 2.9 mm wall around the insert
 m3_clear_d      = 3.4;      // M3 clearance shaft
 m3_cbore_d      = 7.2;      // Fits M3 SHCS head + hex driver
 
-// 7 active M3 brass-insert standoffs (82.7 mm centers). The rear top-left insert
-// [-82.7, +82.7] sits under the Interstate 75 W, so it's omitted.
-insert_pitch    = 82.7;
-panel_standoff_positions = [
-    [ insert_pitch,  insert_pitch],
-    [ 0.0,           insert_pitch],
-    [-insert_pitch,  0.0],
-    [ insert_pitch,  0.0],
-    [-insert_pitch, -insert_pitch],
-    [ 0.0,          -insert_pitch],
-    [ insert_pitch, -insert_pitch]
+// 7 active M3 brass-insert standoffs (ruler-calibrated on user's P6 192x192 panel):
+//   - Top/bottom rows: Y = +-87.2 mm, corners X = +-84.5 mm, centers X = 0
+//   - Mid-left/mid-right: X = +-88.5 mm, Y = 0
+//   - Rear top-left [-84.5, +87.2] omitted for Interstate 75 W clearance
+// Each standoff has a 6.4 x 4.2 mm (or 4.2 x 6.4 mm) slotted bore (+-1.7 mm along-slot, +-0.6 mm cross-slot play).
+insert_pitch_x  = 84.5;
+insert_pitch_y  = 87.2;
+insert_mid_x    = 88.5;
+panel_standoff_specs = [
+    [  insert_pitch_x,  insert_pitch_y, 6.4, 4.2 ],  // TR
+    [  0.0,             insert_pitch_y, 4.2, 6.4 ],  // TC
+    [ -insert_mid_x,    0.0,            6.4, 4.2 ],  // ML
+    [  insert_mid_x,    0.0,            6.4, 4.2 ],  // MR
+    [ -insert_pitch_x, -insert_pitch_y, 6.4, 4.2 ],  // BL
+    [  0.0,            -insert_pitch_y, 4.2, 6.4 ],  // BC
+    [  insert_pitch_x, -insert_pitch_y, 6.4, 4.2 ]   // BR
 ];
+panel_standoff_positions = [ for (s = panel_standoff_specs) [s[0], s[1]] ];
 standoff_od     = 10.4;
 standoff_cbore_depth = 19.5; // From z_cover_out inward; leaves ~7 mm screw shaft for M3x12
 
@@ -126,8 +138,8 @@ standoff_cbore_depth = 19.5; // From z_cover_out inward; leaves ~7 mm screw shaf
 // User measurement: UGREEN 90-deg USB-C port center is 65 mm from rear-left, 68 mm from top
 usbc_x          = -(panel_w / 2) + 65.0; // -31.0 mm
 usbc_y          = (panel_h / 2) - 68.0; // +28.0 mm
-usbc_cutout_w   = 11.5;                 // Vertical oval UGREEN body (6x12 mm) + clearance
-usbc_cutout_h   = 17.5;
+usbc_cutout_w   = 16.5;                 // Recessed plug pocket for bulky USB-C cable overmolds
+usbc_cutout_h   = 24.0;
 cable_channel_w = 12.5;
 cable_channel_d = 2.2;
 heel_notch_w    = 14.0;

@@ -34,9 +34,24 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
 │   ├── index.html            # Local 32x32 HUB75 LED matrix emulator & inspector UI
 │   ├── styles.css
 │   └── app.js
+├── enclosure/
+│   ├── README.md             # Enclosure print guide, filament colors, BOM & OpenSCAD overview
+│   ├── ASSEMBLY.md           # Illustrated step-by-step build & wiring instructions
+│   ├── 3d-printer/           # Pre-sliced Bambu Studio .3mf print projects
+│   ├── stl/                  # Ready-to-slice support-free STL files
+│   ├── images/               # CAD renders & assembly diagrams used in ASSEMBLY.md
+│   └── *.scad                # Parametric OpenSCAD sources (config.scad, export_all.ps1, ...)
 └── firmware/
     └── README.md             # Interstate 75 W (RP2350) + MAX9814 wiring & firmware roadmap
 ```
+
+## 3D-Printed Enclosure & Assembly
+
+Everything needed to print and assemble the glue-free Neo-Retro desktop enclosure (designed for **Bambu Lab P2S**) lives in [`enclosure/`](enclosure/):
+
+- **[Illustrated Step-by-Step Assembly Guide](enclosure/ASSEMBLY.md)** — BOM, wiring table, and visual step-by-step instructions
+- **[Enclosure Print Guide & OpenSCAD Files](enclosure/README.md)** — STL breakdown, filament colours, and parametric CAD sources
+- **[Bambu Studio Print Projects](enclosure/3d-printer/)** — pre-sliced `.3mf` files ([`Visualizer Case.3mf`](enclosure/3d-printer/Visualizer%20Case.3mf) and [`Visualizer - Diffusers.3mf`](enclosure/3d-printer/Visualizer%20-%20Diffusers.3mf))
 
 ## Quick Start
 

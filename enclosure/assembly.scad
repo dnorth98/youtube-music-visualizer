@@ -19,6 +19,7 @@ use <mic_carrier.scad>
 use <usb_support.scad>
 
 explode         = 0;
+explode_buttons = 0;
 show_hardware   = true;
 show_rear_cover = true;
 desk_pose       = true;
@@ -31,12 +32,14 @@ module hardware_mockup() {
             linear_extrude(height = panel_d)
                 square([panel_w, panel_h], center = true);
 
-    // 2. 7+2 M3 brass inserts on rear of panel
-    color([0.85, 0.68, 0.22])
-        for (ix = [-insert_pitch, 0, insert_pitch])
-            for (iy = [-insert_pitch, 0, insert_pitch])
-                translate([ix, iy, z_panel_back - 3.0])
-                    cylinder(d = 5.5, h = 3.2, $fn = 20);
+    // 2. 7+1 M3 brass inserts on rear of panel (true non-square layout)
+    color([0.85, 0.68, 0.22]) {
+        for (pos = panel_standoff_positions)
+            translate([pos[0], pos[1], z_panel_back - 3.0])
+                cylinder(d = 5.5, h = 3.2, $fn = 20);
+        translate([-insert_pitch_x, insert_pitch_y, z_panel_back - 3.0])
+            cylinder(d = 5.5, h = 3.2, $fn = 20);
+    }
 
     // 3. Pimoroni Interstate 75 W (64.3 x 36.0 mm) at rear top-left (-X, +Y)
     //    PCB spans X = -77.1 .. -41.1 (center -59.1), Y = +21.7 .. +86.0 (center +53.85)
@@ -121,12 +124,13 @@ module assembled_scene() {
                 rear_cover_assembly();
     }
 
-    // Part 6: Side A/B caps through the right wall (flange inside, dome outside)
-    color([0.20, 0.21, 0.23]) mirror([1, 0, 0])
-        for (i = [0 : 1])
-            translate([side_wall_in_x - side_cap_flange_t + explode * 0.6, side_btn_ys[i], side_btn_z])
-                rotate([0, 90, 0])
-                    side_button_cap(i == 0 ? 1 : 2);
+    // Part 6: Side A/B 1-piece compliant snap-fit buttons in the right wall
+    mirror([1, 0, 0])
+        for (i = [0 : 1]) {
+            color([0.20, 0.21, 0.24])
+                translate([side_wall_in_x + explode * 0.6 + explode_buttons, side_btn_ys[i], side_btn_z])
+                    side_button_snap(i == 0 ? 1 : 2);
+        }
 
     // External 6x6 tactile switches in their cradles
     if (show_hardware) {
