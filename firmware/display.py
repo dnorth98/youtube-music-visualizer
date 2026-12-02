@@ -1292,12 +1292,14 @@ class MatrixDisplay:
             color_theme = (state.get("color_theme") or "RAINBOW").upper()
             peak_vals = peaks if peaks is not None else bands
             if mode == "VISUALIZER_ONLY":
+                pixel_art.unload_packs()
                 self._render_visualizer_only_mode(state, bands, peak_vals, color_theme, t_sec)
             elif mode == "PIXEL_ART" or not active:
                 scene = state.get("pixel_art_scene") or "AUTO"
                 art_pack = state.get("art_pack") or "CLASSIC"
                 pixel_art.render_pixel_art(self.canvas, scene, t_sec, pack=art_pack)
             else:
+                pixel_art.unload_packs()
                 text_style = (state.get("text_style") or "STATIC").upper()
                 self._render_visualizer_mode(
                     state, bands, peak_vals, color_theme, text_style, t_sec

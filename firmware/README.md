@@ -65,10 +65,11 @@ The enclosure (`enclosure/`) does **not** reach the Interstate 75 W's onboard A/
 4. [`audio_fft.py`](audio_fft.py) — `GP26` (`ADC0`) sampling, adaptive ~1.25 V DC bias subtraction, Hann-windowed 16-band log FFT + attack/decay & peak hold
 5. [`sync_client.py`](sync_client.py) — Non-blocking `select.select` persistent HTTP/1.1 keep-alive client for `/api/device/now-playing`, `/api/device/settings`, `/api/device/button/{action}`, and `/api/devices/register`
 6. [`display.py`](display.py) — `Interstate75` (`32×32`) PicoGraphics renderer for `VISUALIZER`, `VISUALIZER_ONLY` (`BARS`/`MIRROR`/`DOTS`/`WAVE` + row-31 breathing floor glow), `PIXEL_ART`, `SETUP`, Wi-Fi radar, and all OSDs
-7. [`pixel_art.py`](pixel_art.py) — 4-pack 8-bit art dispatcher (built-in 9 `CLASSIC` scenes + RAM-safe lazy load/unload for `BROFORCE`, `SCIFI`, and `SYNTHWAVE`)
-8. [`art_broforce.py`](art_broforce.py) — Broforce 8-bit art pack (`RAMBRO`, `CHOPPER`, `RED_BARREL`, `FREEDOM_EAGLE`, `BROMINATOR`, `BRODATOR`, `THE_BRODE`, `CHECKPOINT`, `HELLFIRE`)
-9. [`art_scifi.py`](art_scifi.py) — 8-Bit Sci-Fi & Movies pack (`LIGHTSABER`, `DELOREAN`, `GHOSTBUSTERS`, `MATRIX_RAIN`, `TRON_CYCLES`, `ET_MOON`, `TREX_STORM`, `JAWS_WAVE`, `HAL_9000`)
-10. [`art_synthwave.py`](art_synthwave.py) — 80s Neon / Synthwave pack (`OUTRUN_SUN`, `CASSETTE`, `BOOMBOX`, `NEON_PALMS`, `VINYL_SPIN`, `ARCADE_CAB`, `NEON_FLAMINGO`, `RETRO_TV`, `KITT_SCANNER`)
+7. [`pixel_art.py`](pixel_art.py) — Lightweight 4-pack 8-bit art dispatcher (RAM-safe lazy load/unload for `CLASSIC`, `BROFORCE`, `SCIFI`, and `SYNTHWAVE`)
+8. [`art_classic.py`](art_classic.py) — Classic Arcade 8-bit art pack (`MARIO`, `ZELDA_CAVE`, `DONKEY_KONG`, `GALAGA`, `SPACE_INVADERS`, `TETRIS`, `PACMAN`, `DUCK_HUNT`, `BREAKOUT`)
+9. [`art_broforce.py`](art_broforce.py) — Broforce 8-bit art pack (`RAMBRO`, `CHOPPER`, `RED_BARREL`, `FREEDOM_EAGLE`, `BROMINATOR`, `BRODATOR`, `THE_BRODE`, `CHECKPOINT`, `HELLFIRE`)
+10. [`art_scifi.py`](art_scifi.py) — 8-Bit Sci-Fi & Movies pack (`LIGHTSABER`, `DELOREAN`, `GHOSTBUSTERS`, `MATRIX_RAIN`, `TRON_CYCLES`, `ET_MOON`, `TREX_STORM`, `JAWS_WAVE`, `HAL_9000`)
+11. [`art_synthwave.py`](art_synthwave.py) — 80s Neon / Synthwave pack (`OUTRUN_SUN`, `CASSETTE`, `BOOMBOX`, `NEON_PALMS`, `VINYL_SPIN`, `ARCADE_CAB`, `NEON_FLAMINGO`, `RETRO_TV`, `KITT_SCANNER`)
 
 ## Flashing & Deploying to Interstate 75 W (RP2350)
 
@@ -78,14 +79,14 @@ Download the latest **Pimoroni Interstate 75 W (RP2350)** MicroPython `.uf2`, ho
 ### 2. Upload Firmware Files via Thonny *(Recommended GUI)*
 1. Install and open **Thonny** (`https://thonny.org`), and enable **View → Files**.
 2. Set the bottom-right interpreter to **MicroPython (Raspberry Pi Pico)** + the board's USB serial port, then click **Stop/Restart (`Ctrl+F2`)** to get a `>>>` prompt.
-3. In the local file pane, open `firmware/`, select the **10 runtime `.py` files** (`main.py`, `buttons.py`, `wifi_provision.py`, `audio_fft.py`, `sync_client.py`, `display.py`, `pixel_art.py`, `art_broforce.py`, `art_scifi.py`, `art_synthwave.py`), right-click → **Upload to /**. *(Your existing `/config.json` stays untouched.)*
+3. In the local file pane, open `firmware/`, select the **11 runtime `.py` files** (`main.py`, `buttons.py`, `wifi_provision.py`, `audio_fft.py`, `sync_client.py`, `display.py`, `pixel_art.py`, `art_classic.py`, `art_broforce.py`, `art_scifi.py`, `art_synthwave.py`), right-click → **Upload to /**. *(Your existing `/config.json` stays untouched.)*
 4. Press **`Ctrl+D`** in the Shell pane (or power-cycle) to boot into the updated firmware and view live logs.
 
 ### Alternative: Upload via `mpremote` CLI
 
 ```bash
 pip install mpremote
-mpremote fs cp firmware/main.py firmware/buttons.py firmware/wifi_provision.py firmware/audio_fft.py firmware/sync_client.py firmware/display.py firmware/pixel_art.py firmware/art_broforce.py firmware/art_scifi.py firmware/art_synthwave.py :
+mpremote fs cp firmware/main.py firmware/buttons.py firmware/wifi_provision.py firmware/audio_fft.py firmware/sync_client.py firmware/display.py firmware/pixel_art.py firmware/art_classic.py firmware/art_broforce.py firmware/art_scifi.py firmware/art_synthwave.py :
 mpremote reset
 ```
 

@@ -2,6 +2,9 @@
 
 import asyncio
 import gc
+import json
+import os
+import sys
 
 from audio_fft import ADC_PIN, AudioFFTAnalyzer
 from buttons import make_hardware_button_controller, ticks_diff, ticks_ms
@@ -14,20 +17,80 @@ from display import (
     next_pixel_art_scene,
     next_visualizer_style,
 )
+import pixel_art
 from sync_client import DeviceState, SyncClient
-from wifi_provision import (
-    DEFAULT_CONFIG_PATH,
-    async_discover_backend_mdns,
-    connect_wifi,
-    get_device_id,
-    load_config,
-    run_captive_portal,
-    save_config,
-)
 
+DEFAULT_CONFIG_PATH = "/config.json"
 FIRMWARE_VERSION = "0.1.0"
 POLL_INTERVAL_SEC = 2.0
 MDNS_RETRY_MS = 10000
+
+_CONFIG_DEFAULTS = {
+    "ssid": "",
+    "password": "",
+    "backend_url": "",
+    "device_name": "YTM Matrix",
+    "brightness": 0.95,
+    "rotation": 0,
+    "force_setup": False,
+}
+
+
+def _import_wifi_provision():
+    """Unload any cached art pack before importing `wifi_provision` to keep heap free."""
+    pixel_art.unload_packs()
+    gc.collect()
+    return __import__("wifi_provision")
+
+
+def _unload_wifi_provision():
+    """Evict `wifi_provision` from `sys.modules` after boot/setup/reconnect."""
+    if "wifi_provision" in sys.modules:
+        del sys.modules["wifi_provision"]
+        gc.collect()
+
+
+def _save_config_light(cfg, path=DEFAULT_CONFIG_PATH):
+    """Persist `/config.json` atomically without importing `wifi_provision`."""
+    merged = dict(_CONFIG_DEFAULTS)
+    if isinstance(cfg, dict):
+        for key in merged:
+            if key in cfg and cfg[key] is not None:
+                merged[key] = cfg[key]
+    payload = json.dumps(merged)
+    tmp_path = path + ".tmp"
+    try:
+        with open(tmp_path, "w") as handle:
+            handle.write(payload)
+        try:
+            os.rename(tmp_path, path)
+            return
+        except OSError:
+            try:
+                os.remove(path)
+                os.rename(tmp_path, path)
+                return
+            except OSError:
+                pass
+    except OSError:
+        pass
+    with open(path, "w") as handle:
+        handle.write(payload)
+
+
+def _current_wifi_ip():
+    """Return the active STA IPv4 address if already connected, else None."""
+    try:
+        import network
+
+        sta = network.WLAN(network.STA_IF)
+        if sta.active() and sta.isconnected():
+            ip = sta.ifconfig()[0]
+            if ip and ip != "0.0.0.0":
+                return ip
+    except Exception:
+        pass
+    return None
 
 
 class MatrixApp:
@@ -35,14 +98,19 @@ class MatrixApp:
 
     def __init__(self, config_path=DEFAULT_CONFIG_PATH):
         self.config_path = config_path
-        self.cfg = load_config(config_path)
-        self.device_id = get_device_id()
+        wp = _import_wifi_provision()
+        try:
+            self.cfg = wp.load_config(config_path)
+            self.device_id = wp.get_device_id()
+        finally:
+            _unload_wifi_provision()
 
         self.driver = Interstate75Driver(rotation=self.cfg.get("rotation", 0))
         self.display = MatrixDisplay(driver=self.driver, rotation=self.cfg.get("rotation", 0))
         self.buttons = make_hardware_button_controller(self.driver.i75)
         self.audio = AudioFFTAnalyzer(adc_pin=ADC_PIN)
         self.state = DeviceState(brightness=self.cfg.get("brightness", 0.95))
+        gc.collect()
 
         self.client = None
         self.ip_addr = ""
@@ -76,13 +144,18 @@ class MatrixApp:
     async def _enter_setup_portal(self):
         if self.client is not None:
             self.client.close()
+            self.client = None
         self.cfg["force_setup"] = True
-        save_config(self.cfg, self.config_path)
-        self.cfg = await run_captive_portal(
-            self.display,
-            config_path=self.config_path,
-            buttons=self.buttons,
-        )
+        _save_config_light(self.cfg, self.config_path)
+        wp = _import_wifi_provision()
+        try:
+            self.cfg = await wp.run_captive_portal(
+                self.display,
+                config_path=self.config_path,
+                buttons=self.buttons,
+            )
+        finally:
+            _unload_wifi_provision()
         self.display.set_rotation(self.cfg.get("rotation", 0))
         self.state.brightness = self.cfg.get("brightness", 0.95)
         self.setup_requested = False
@@ -91,6 +164,11 @@ class MatrixApp:
         while True:
             if self.cfg.get("force_setup") or not self.cfg.get("ssid"):
                 await self._enter_setup_portal()
+
+            existing_ip = _current_wifi_ip()
+            if existing_ip:
+                self.ip_addr = existing_ip
+                break
 
             start_ms = ticks_ms()
             gc.collect()
@@ -104,13 +182,17 @@ class MatrixApp:
                     brightness=self.state.brightness,
                 )
 
-            ip = await connect_wifi(
-                self.cfg.get("ssid", ""),
-                self.cfg.get("password", ""),
-                max_retries=3,
-                timeout_sec=12,
-                on_status=_wifi_status,
-            )
+            wp = _import_wifi_provision()
+            try:
+                ip = await wp.connect_wifi(
+                    self.cfg.get("ssid", ""),
+                    self.cfg.get("password", ""),
+                    max_retries=3,
+                    timeout_sec=12,
+                    on_status=_wifi_status,
+                )
+            finally:
+                _unload_wifi_provision()
             if ip:
                 self.ip_addr = ip
                 break
@@ -130,15 +212,23 @@ class MatrixApp:
                 t_sec=0.0,
                 brightness=self.state.brightness,
             )
-            url = await async_discover_backend_mdns(timeout_ms=3000) or ""
+            wp = _import_wifi_provision()
+            try:
+                url = await wp.async_discover_backend_mdns(timeout_ms=3000) or ""
+            finally:
+                _unload_wifi_provision()
             self._last_mdns_ms = ticks_ms()
 
-        if not url:
+        if self.client is not None:
+            self.client.close()
             self.client = None
+
+        if not url:
             return
 
         try:
-            print("Wi-Fi connected:", self.ip_addr, "Backend:", url)
+            free_mem = gc.mem_free() if hasattr(gc, "mem_free") else "?"
+            print("Wi-Fi connected:", self.ip_addr, "Backend:", url, "free=", free_mem)
             self._registered = False
             self.client = SyncClient(
                 backend_url=url,
@@ -336,7 +426,7 @@ class MatrixApp:
             self._pending_settings["brightness"] = next_brt
             self._settings_gen += 1
             self.cfg["brightness"] = next_brt
-            save_config(self.cfg, self.config_path)
+            _save_config_light(self.cfg, self.config_path)
             self.speaker_overlay = None
             self.local_osd = {
                 "kind": "brightness",
@@ -453,7 +543,7 @@ class MatrixApp:
                 brightness=self.state.brightness,
             )
             frame_count += 1
-            if frame_count >= 120:
+            if frame_count >= 60:
                 frame_count = 0
                 gc.collect()
             frame_elapsed_ms = ticks_diff(ticks_ms(), now_ms)
@@ -473,7 +563,11 @@ class MatrixApp:
                     )
                 ):
                     self._last_mdns_ms = now_ms
-                    url = await async_discover_backend_mdns(timeout_ms=1500)
+                    wp = _import_wifi_provision()
+                    try:
+                        url = await wp.async_discover_backend_mdns(timeout_ms=1500)
+                    finally:
+                        _unload_wifi_provision()
                     if url:
                         try:
                             self.client = SyncClient(
@@ -543,12 +637,16 @@ class MatrixApp:
                 ):
                     if self.client is not None:
                         self.client.close()
-                    new_ip = await connect_wifi(
-                        self.cfg.get("ssid", ""),
-                        self.cfg.get("password", ""),
-                        max_retries=1,
-                        timeout_sec=8,
-                    )
+                    wp = _import_wifi_provision()
+                    try:
+                        new_ip = await wp.connect_wifi(
+                            self.cfg.get("ssid", ""),
+                            self.cfg.get("password", ""),
+                            max_retries=1,
+                            timeout_sec=8,
+                        )
+                    finally:
+                        _unload_wifi_provision()
                     if new_ip:
                         self.ip_addr = new_ip
                         reg = await self.client.register(self.ip_addr)
@@ -565,11 +663,13 @@ class MatrixApp:
         if self.buttons.both_held_raw():
             self.cfg["force_setup"] = True
 
+        mem_err_streak = 0
         while True:
             gc.collect()
             await self._ensure_wifi_and_backend()
             self.setup_requested = False
 
+            loop_start_ms = ticks_ms()
             render_task = asyncio.create_task(self._render_loop())
             sync_task = asyncio.create_task(self._sync_loop())
 
@@ -578,13 +678,32 @@ class MatrixApp:
                     break
                 await asyncio.sleep(0.1)
 
+            saw_mem_err = False
             for task in (render_task, sync_task) + tuple(self._bg_tasks):
                 task.cancel()
                 try:
                     await task
                 except (Exception, asyncio.CancelledError) as exc:
                     if not isinstance(exc, asyncio.CancelledError):
-                        print("Task err:", exc)
+                        free_mem = gc.mem_free() if hasattr(gc, "mem_free") else "?"
+                        print("Task err:", exc, "free=", free_mem)
+                        if isinstance(exc, MemoryError):
+                            saw_mem_err = True
+
+            if saw_mem_err:
+                mem_err_streak += 1
+                pixel_art.unload_packs()
+                _unload_wifi_provision()
+                gc.collect()
+                if mem_err_streak >= 3:
+                    try:
+                        import machine
+
+                        machine.soft_reset()
+                    except ImportError:
+                        pass
+            elif ticks_diff(ticks_ms(), loop_start_ms) > 10000:
+                mem_err_streak = 0
 
             if self.setup_requested:
                 self.display.render_status_screen(

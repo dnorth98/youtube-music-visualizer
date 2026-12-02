@@ -61,7 +61,8 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
     ├── audio_fft.py          # `GP26` (`ADC0`) sampling, DC bias removal, 16-band log FFT + peak hold
     ├── sync_client.py        # Non-blocking keep-alive HTTP/1.1 client for `/api/device/*` & `/api/devices/register`
     ├── display.py            # Native 32x32 PicoGraphics renderer matching all backend modes, styles & OSDs
-    ├── pixel_art.py          # 4-pack 8-bit art dispatcher (Classic Arcade + lazy load/unload for extra packs)
+    ├── pixel_art.py          # Lightweight 4-pack 8-bit art dispatcher (lazy load/unload for all 4 packs)
+    ├── art_classic.py        # Classic Arcade 8-bit art pack (9 animated scenes, loaded lazily)
     ├── art_broforce.py       # Broforce 8-bit art pack (9 animated scenes, loaded lazily)
     ├── art_scifi.py          # 8-Bit Sci-Fi & Movies pack (9 animated scenes, loaded lazily)
     ├── art_synthwave.py      # 80s Neon / Synthwave pack (9 animated scenes, loaded lazily)
@@ -273,7 +274,7 @@ The panel runs Pimoroni MicroPython on the Interstate 75 W (RP2350). You can upl
 
 ### 3. Upload Firmware Files
 1. In the top-left (**This computer**) pane, open this repo's **`firmware/`** folder.
-2. Select all **10 runtime `.py` files** (do **not** upload `tests/` or `README.md`):
+2. Select all **11 runtime `.py` files** (do **not** upload `tests/` or `README.md`):
    - `main.py`
    - `buttons.py`
    - `wifi_provision.py`
@@ -281,6 +282,7 @@ The panel runs Pimoroni MicroPython on the Interstate 75 W (RP2350). You can upl
    - `sync_client.py`
    - `display.py`
    - `pixel_art.py`
+   - `art_classic.py`
    - `art_broforce.py`
    - `art_scifi.py`
    - `art_synthwave.py`

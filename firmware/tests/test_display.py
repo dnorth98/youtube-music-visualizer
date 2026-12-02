@@ -401,12 +401,16 @@ def test_all_4_art_packs_36_scenes_and_lazy_module_unloading():
 
     assert len(seen_ids) == 36
 
-    # Lazy pack loading & sys.modules cleanup on pack switches
+    # No unbounded sprite cache in pixel_art
+    assert not hasattr(pixel_art, "_SPRITE_CACHE")
+
+    # Lazy pack loading & sys.modules cleanup on pack switches (including Classic)
     disp.render_frame(
         {"active": False, "display_mode": "PIXEL_ART", "art_pack": "CLASSIC", "pixel_art_scene": "MARIO", "brightness": 1.0},
         [0.0] * 16,
         t_sec=1.0,
     )
+    assert "art_classic" in sys.modules
     assert "art_broforce" not in sys.modules
     assert "art_scifi" not in sys.modules
     assert "art_synthwave" not in sys.modules
@@ -416,6 +420,7 @@ def test_all_4_art_packs_36_scenes_and_lazy_module_unloading():
         [0.0] * 16,
         t_sec=1.0,
     )
+    assert "art_classic" not in sys.modules
     assert "art_broforce" in sys.modules
     assert "art_scifi" not in sys.modules
     assert "art_synthwave" not in sys.modules
@@ -425,6 +430,7 @@ def test_all_4_art_packs_36_scenes_and_lazy_module_unloading():
         [0.0] * 16,
         t_sec=1.0,
     )
+    assert "art_classic" not in sys.modules
     assert "art_broforce" not in sys.modules
     assert "art_scifi" in sys.modules
     assert "art_synthwave" not in sys.modules
@@ -434,9 +440,19 @@ def test_all_4_art_packs_36_scenes_and_lazy_module_unloading():
         [0.0] * 16,
         t_sec=1.0,
     )
+    assert "art_classic" in sys.modules
     assert "art_broforce" not in sys.modules
     assert "art_scifi" not in sys.modules
     assert "art_synthwave" not in sys.modules
+
+    # Switching to non-art visualizer mode unloads all 4 art pack modules
+    disp.render_frame(
+        {"active": True, "display_mode": "VISUALIZER_ONLY", "color_theme": "NEON", "brightness": 1.0},
+        [0.4] * 16,
+        t_sec=1.2,
+    )
+    for mod_name in ("art_classic", "art_broforce", "art_scifi", "art_synthwave"):
+        assert mod_name not in sys.modules
 
     # Pack-scoped cycling and OSD labels for new pack scenes
     assert next_pixel_art_scene("HELLFIRE", pack="BROFORCE") == ("AUTO", 0)
@@ -453,3 +469,100 @@ def test_all_4_art_packs_36_scenes_and_lazy_module_unloading():
             )
         )
         assert any(b > 0 for b in osd_buf[16 * 32 * 3 : 21 * 32 * 3])
+
+
+def test_pixel_art_oom_retry_and_import_error_fallback(monkeypatch):
+    import builtins
+    import sys
+    import pixel_art
+
+    disp = MatrixDisplay()
+    pixel_art.unload_packs()
+    orig_import = builtins.__import__
+
+    try:
+        # 1. Transient MemoryError on first attempt retries once and succeeds
+        calls = []
+
+        def retry_once_import(name, *args, **kwargs):
+            if name == "art_broforce":
+                calls.append(name)
+                if len(calls) == 1:
+                    raise MemoryError("memory allocation failed, allocating 256 bytes")
+            return orig_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", retry_once_import)
+        buf = bytes(
+            disp.render_frame(
+                {"active": False, "display_mode": "PIXEL_ART", "art_pack": "BROFORCE", "pixel_art_scene": "AUTO", "brightness": 1.0},
+                [0.0] * 16,
+                t_sec=1.0,
+            )
+        )
+        assert len(calls) == 2
+        assert "art_broforce" in sys.modules
+        assert len(buf) == FRAME_BYTE_LEN
+        assert any(b > 0 for b in buf)
+
+        # 2. Persistent MemoryError renders fallback cleanly, keeps sys.modules clean, and cools down
+        pixel_art.unload_packs()
+        scifi_calls = []
+
+        def oom_scifi_import(name, *args, **kwargs):
+            if name == "art_scifi":
+                scifi_calls.append(name)
+                raise MemoryError("memory allocation failed, allocating 136 bytes")
+            return orig_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", oom_scifi_import)
+        fb1 = bytes(
+            disp.render_frame(
+                {"active": False, "display_mode": "PIXEL_ART", "art_pack": "SCIFI", "pixel_art_scene": "AUTO", "brightness": 1.0},
+                [0.0] * 16,
+                t_sec=2.0,
+            )
+        )
+        assert len(scifi_calls) == 2
+        assert "art_scifi" not in sys.modules
+        assert len(fb1) == FRAME_BYTE_LEN
+        assert any(b > 0 for b in fb1)
+
+        # Within 5s cooldown, does not thrash __import__
+        disp.render_frame(
+            {"active": False, "display_mode": "PIXEL_ART", "art_pack": "SCIFI", "pixel_art_scene": "AUTO", "brightness": 1.0},
+            [0.0] * 16,
+            t_sec=3.0,
+        )
+        assert len(scifi_calls) == 2
+
+        # After 5s cooldown expires, retries again
+        disp.render_frame(
+            {"active": False, "display_mode": "PIXEL_ART", "art_pack": "SCIFI", "pixel_art_scene": "AUTO", "brightness": 1.0},
+            [0.0] * 16,
+            t_sec=7.5,
+        )
+        assert len(scifi_calls) == 4
+
+        # 3. Missing pack (ImportError) tries once and falls back gracefully without crashing
+        synth_calls = []
+
+        def missing_synth_import(name, *args, **kwargs):
+            if name == "art_synthwave":
+                synth_calls.append(name)
+                raise ImportError("no module named 'art_synthwave'")
+            return orig_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", missing_synth_import)
+        fb2 = bytes(
+            disp.render_frame(
+                {"active": False, "display_mode": "PIXEL_ART", "art_pack": "SYNTHWAVE", "pixel_art_scene": "AUTO", "brightness": 1.0},
+                [0.0] * 16,
+                t_sec=3.5,
+            )
+        )
+        assert len(synth_calls) == 1
+        assert "art_synthwave" not in sys.modules
+        assert any(b > 0 for b in fb2)
+    finally:
+        monkeypatch.undo()
+        pixel_art.unload_packs()

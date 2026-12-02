@@ -1,7 +1,6 @@
 """Non-blocking asyncio HTTP sync client and device state model for Pi 5 backend."""
 
 import asyncio
-import binascii
 import gc
 import json
 import select

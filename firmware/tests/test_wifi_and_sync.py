@@ -1022,3 +1022,99 @@ def test_art_pack_sync_and_pack_scoped_button_a():
         _run_coro(coro)
     spawned.clear()
     assert app.client.patches[-1] == {"pixel_art_scene": "AUTO"}
+
+
+
+def test_main_light_config_wifi_provision_unload_and_reuse(monkeypatch, tmp_path):
+    import sys
+    import main as main_mod
+
+    orig_wp = sys.modules.get("wifi_provision")
+    try:
+        # Unloading wifi_provision evicts it from sys.modules
+        main_mod._unload_wifi_provision()
+        assert "wifi_provision" not in sys.modules
+
+        # _save_config_light persists config without importing wifi_provision
+        cfg_file = tmp_path / "config.json"
+        main_mod._save_config_light(
+            {
+                "ssid": "HomeWiFi",
+                "password": "secret",
+                "backend_url": "http://192.168.1.163:8000",
+                "device_name": "YTM Matrix",
+                "brightness": 0.65,
+                "rotation": 90,
+                "force_setup": False,
+            },
+            str(cfg_file),
+        )
+        assert "wifi_provision" not in sys.modules
+        loaded = load_config(str(cfg_file))
+        assert loaded["ssid"] == "HomeWiFi"
+        assert loaded["brightness"] == 0.65
+        assert loaded["rotation"] == 90
+
+        # _ensure_wifi_and_backend reuses existing Wi-Fi IP without loading wifi_provision
+        app = main_mod.MatrixApp.__new__(main_mod.MatrixApp)
+        app.cfg = {
+            "ssid": "HomeWiFi",
+            "password": "secret",
+            "backend_url": "http://192.168.1.163:8000",
+            "device_name": "YTM Matrix",
+            "force_setup": False,
+        }
+        app.device_id = "i75w-test"
+        app.client = None
+        app.ip_addr = ""
+        app._registered = False
+        app._last_mdns_ms = None
+
+        class PriorClient:
+            def __init__(self):
+                self.closed = False
+
+            def close(self):
+                self.closed = True
+
+        prior = PriorClient()
+        app.client = prior
+
+        monkeypatch.setattr(main_mod, "_current_wifi_ip", lambda: "192.168.1.240")
+        _run_coro(app._ensure_wifi_and_backend())
+
+        assert app.ip_addr == "192.168.1.240"
+        assert prior.closed is True
+        assert isinstance(app.client, SyncClient)
+        assert app.client.backend_url == "http://192.168.1.163:8000"
+        assert "wifi_provision" not in sys.modules
+
+        # _resolve_backend closes the active client if backend_url becomes empty
+        current_client = app.client
+        closed_flag = {"done": False}
+        orig_close = current_client.close
+
+        def track_close():
+            closed_flag["done"] = True
+            orig_close()
+
+        current_client.close = track_close
+        app.cfg["backend_url"] = "   "
+
+        class FakeDisplay:
+            def render_status_screen(self, *args, **kwargs):
+                pass
+
+        class FakeWP:
+            async def async_discover_backend_mdns(self, timeout_ms=3000):
+                return ""
+
+        app.display = FakeDisplay()
+        app.state = DeviceState()
+        monkeypatch.setattr(main_mod, "_import_wifi_provision", lambda: FakeWP())
+        _run_coro(app._resolve_backend())
+        assert closed_flag["done"] is True
+        assert app.client is None
+    finally:
+        if orig_wp is not None:
+            sys.modules["wifi_provision"] = orig_wp
