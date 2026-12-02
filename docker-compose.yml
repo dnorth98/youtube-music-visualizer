@@ -1,6 +1,7 @@
 services:
   ytm-visualizer:
     image: ghcr.io/dnorth98/youtube-music-visualizer:latest
+    pull_policy: always
     container_name: ytm-visualizer
     network_mode: host
     restart: unless-stopped

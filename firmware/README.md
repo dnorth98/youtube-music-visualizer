@@ -1,6 +1,6 @@
 # Interstate 75 W (RP2350) Firmware Notes
 
-Phase 2 will live in this directory (MicroPython with Pimoroni `interstate75` / `picographics`, or C++ Pico SDK).
+MicroPython firmware for the **Pimoroni Interstate 75 W (RP2350)** driving an **Adafruit 32×32 RGB LED Matrix** and **MAX9814** microphone, synced with the YTM Visualizer backend (running on a Synology NAS, Raspberry Pi 5, or desktop host).
 
 ## Target Hardware
 
@@ -25,19 +25,22 @@ The MAX9814 is an **analog** mic. Its `OUT` must go to an ADC-capable pin. On th
 - Never feed more than 3.3 V into an RP2350 ADC pin. Powering the MAX9814 from `3V3` keeps `OUT` within range (it idles at about 1.25 V bias).
 - `GAIN`: leave floating for `60 dB`, connect to `GND` for `50 dB`, or `VDD` for `40 dB`. Start with `40 dB` or `50 dB` near Google Nest speakers so loud playback doesn't clip the AGC.
 - `AR` (attack/release): leave floating for `1:4000`, or tie to `VDD`/`GND` for faster transient tracking on beat-heavy music.
-- **Placement:** the board sits in the enclosure's mic carrier behind the front grille, at the lower right of the bezel seen from the front. The capsule faces the grille. Wires leave the board's inner end through a hole into the rear cavity. The 200 mm QW/ST cable reaches; a 50 mm one does not. See `enclosure/README.md`.
+- **Placement:** the board sits in the enclosure's mic carrier behind the front grille, at the lower right of the bezel seen from the front. The capsule faces the grille. Wires leave the board's inner end through a hole into the rear cavity. The 200 mm QW/ST cable reaches; a 50 mm one does not. See [`enclosure/README.md`](../enclosure/README.md).
 
 ## Onboard & Case Buttons (A & B)
 
-Both the case tactile switches (`GP27` / `GP19`) and the Interstate 75 W's onboard `SW_A` / `SW_B` share these short-press, long-press, and chord actions:
+Both the case tactile switches (`GP27` / `GP19`) and the Interstate 75 W's onboard `SW_A` / `SW_B` share these mode-specific short-press, long-press, and chord actions:
 
-- **Button A (short press)**: Cycles through currently **active** Google Nest speakers (`PLAYING` / `BUFFERING` / `PAUSED`). Displays a 3.0-second static full-screen speaker selection OSD on the 32×32 matrix, then returns to the pure-black visualizer showing only Track Title, Artist, and spectrum bars.
-- **Button A (long press ~0.8 s)**: Cycles panel brightness (`100%` → `65%` → `35%` → `15%`) with a brief brightness OSD and syncs to the backend.
-- **Button B (short press)**: Toggles between **Visualizer** mode and **8-Bit Game Art** mode (`Mario`, `Zelda Cave`, `Donkey Kong`, `Galaga`, `Space Invaders`, `Tetris`, `Pac-Man`, `Duck Hunt`, `Breakout`). When no music is playing (or a chosen speaker stops), the panel falls back to 8-Bit Game Art automatically.
-- **Button B (long press ~0.8 s)**: Cycles **Color Theme** (`Rainbow` → `Neon` → `Cyberpunk` → `Fire` → `Ocean` → `YTM Red` → `Artwork`) with a brief theme-name preview in its own colors and syncs to the backend.
-- **Button A + Button B chord (hold ~3 s)**: Re-enters Wi-Fi provisioning soft-AP mode (`YTM-Matrix-XXXX`).
+- **Button A (short press — depends on active mode)**:
+  - In **YTM Vis (`VISUALIZER`)**: cycles active Google Nest speakers (`PLAYING` / `BUFFERING` / `PAUSED`) with a 3.0 s static speaker OSD.
+  - In **Visualizer Only (`VISUALIZER_ONLY`)**: cycles visual styles (**`BARS` → `MIRROR` → `DOTS` → `WAVE`**) with a live style preview OSD.
+  - In **8-Bit Art (`PIXEL_ART`)**: cycles through all 9 animated arcade scenes and `AUTO` (showing an animated chasing-arrows `AUTO` OSD or `ART` scene OSD).
+- **Button A (long press ~0.85 s)**: cycles panel brightness (**`100%` → `65%` → `35%` → `15%`**) with a brightness bar OSD and syncs to the backend.
+- **Button B (short press)**: cycles modes (**`YTM Vis` → `Visualizer Only` → `8-Bit Art`**) with animated icon OSDs (`YTM VIS` badge, spinning turntable `VISUAL`, mini Tetris `8-BIT`, or two-phase `YTM VIS` → sleeping-note `IDLE` if no Cast speakers are active).
+- **Button B (long press ~0.85 s)**: cycles color theme (**`Rainbow` → `Neon` → `Cyberpunk` → `Fire` → `Ocean` → `YTM Red`**) with a color-swatch OSD and syncs to the backend.
+- **Button A + Button B chord (hold ~3 s)**: launches the **Matrix Studio** Soft-AP Wi-Fi provisioning portal (`YTM-Matrix-XXXX` at `192.168.4.1`).
 
-> Set-and-forget options such as **Text Style** (`Static Cards` vs `Scroll`) and `YouTube Music only` are configured via the Pi 5 backend `config.json` / web UI rather than on-device buttons.
+> Set-and-forget options such as **Text Style** (`Static Cards` vs `Scroll`), **Mic Sensitivity**, and `YouTube Music only` are configured in the web UI and persisted by the backend.
 
 ## Side A/B Buttons (Enclosure Hardware)
 
@@ -50,25 +53,32 @@ The enclosure (`enclosure/`) does **not** reach the Interstate 75 W's onboard A/
 
 > **Finding `GND` on the Interstate 75 W (RP2350):** Pimoroni labels all three ground pads on the side header with **`⊖`** (circle with minus sign — one below `5V`, one between `INT` and `A0`, and one below `SWD`). On the RP2350 board there is no `A2` pad (`GP28` is internally wired to `5V_SENSE`), so Button B uses `INT` (`GP19`).
 
-- Configure both as inputs with **internal pull-ups**. They are **active-low** (pressed = 0).
-- Debounce in software (~20–30 ms).
-- `A0`/`GP26` stays reserved for the MAX9814 `OUT`.
-- The onboard `SW_A`/`SW_B` still work if the cover is off. Firmware may treat them as aliases of the case buttons.
+- Configured as inputs with **internal pull-ups** (**active-low**, pressed = `0`).
+- Debounced in software (`20 ms` lockout in `buttons.py`).
+- `A0` / `GP26` stays reserved for the MAX9814 `OUT`.
 
 ## Firmware Modules (Pimoroni MicroPython — RP2350)
 
-1. `main.py` — Boot sequence, async render/audio/sync scheduler, button gesture router
-2. `buttons.py` — Software-debounced (`25 ms`) `GP27`/`GP19` + `SW_A`/`SW_B` short/long/chord detector
-3. `wifi_provision.py` — `/config.json` flash persistence, Soft-AP `YTM-Matrix-XXXX` captive portal (`192.168.4.1`), and `_ytm-viz._tcp.local.` mDNS discovery
-4. `audio_fft.py` — `GP26` (`ADC0`) sampling, adaptive ~1.25 V DC bias subtraction, Hann-windowed 16-band log FFT + attack/decay & peak hold
-5. `sync_client.py` — Non-blocking `asyncio` HTTP client for `/api/device/now-playing`, `/api/devices/register`, and `/api/hardware/button/*`
-6. `display.py` — `Interstate75` (`32×32`) renderer for `VISUALIZER`, `SPECTRUM`, `ARTWORK`, `PIXEL_ART`, `SETUP`, and static OSDs
-7. `pixel_art.py` — All 9 animated 32×32 8-bit game art scenes (`MARIO`, `ZELDA_CAVE`, `DONKEY_KONG`, `GALAGA`, `SPACE_INVADERS`, `TETRIS`, `PACMAN`, `DUCK_HUNT`, `BREAKOUT`)
+1. [`main.py`](main.py) — Boot sequence, animated Wi-Fi radar status, async render/audio/sync loops, generation-gated setting sync, and button gesture router
+2. [`buttons.py`](buttons.py) — Instant-press + `20 ms` lockout `GP27`/`GP19` (`SW_A`/`SW_B`) short/long (`850 ms`)/chord (`3 s`) detector
+3. [`wifi_provision.py`](wifi_provision.py) — `/config.json` flash persistence, Matrix Studio Soft-AP captive portal (`192.168.4.1`) with required `Visualizer Server URL`, and Wi-Fi reconnect helper
+4. [`audio_fft.py`](audio_fft.py) — `GP26` (`ADC0`) sampling, adaptive ~1.25 V DC bias subtraction, Hann-windowed 16-band log FFT + attack/decay & peak hold
+5. [`sync_client.py`](sync_client.py) — Non-blocking `select.select` persistent HTTP/1.1 keep-alive client for `/api/device/now-playing`, `/api/device/settings`, `/api/device/button/{action}`, and `/api/devices/register`
+6. [`display.py`](display.py) — `Interstate75` (`32×32`) PicoGraphics renderer for `VISUALIZER`, `VISUALIZER_ONLY` (`BARS`/`MIRROR`/`DOTS`/`WAVE` + row-31 breathing floor glow), `PIXEL_ART`, `SETUP`, Wi-Fi radar, and all OSDs
+7. [`pixel_art.py`](pixel_art.py) — All 9 animated 32×32 8-bit game art scenes (`MARIO`, `ZELDA_CAVE`, `DONKEY_KONG`, `GALAGA`, `SPACE_INVADERS`, `TETRIS`, `PACMAN`, `DUCK_HUNT`, `BREAKOUT`)
 
 ## Flashing & Deploying to Interstate 75 W (RP2350)
 
-1. Download and flash the latest **Pimoroni Interstate 75 W (RP2350)** MicroPython `.uf2` while holding `BOOT` and tapping `RST` (panel appears as `RP2350`).
-2. Copy all runtime `.py` files onto the board with `mpremote`:
+### 1. Flash Pimoroni MicroPython `.uf2` *(First Time Only)*
+Download the latest **Pimoroni Interstate 75 W (RP2350)** MicroPython `.uf2`, hold `BOOT` (`B` pinhole) while tapping `RST` (`R` pinhole) to mount `RP2350`, and copy the `.uf2` file onto the drive.
+
+### 2. Upload Firmware Files via Thonny *(Recommended GUI)*
+1. Install and open **Thonny** (`https://thonny.org`), and enable **View → Files**.
+2. Set the bottom-right interpreter to **MicroPython (Raspberry Pi Pico)** + the board's USB serial port, then click **Stop/Restart (`Ctrl+F2`)** to get a `>>>` prompt.
+3. In the local file pane, open `firmware/`, select the **7 runtime `.py` files** (`main.py`, `buttons.py`, `wifi_provision.py`, `audio_fft.py`, `sync_client.py`, `display.py`, `pixel_art.py`), right-click → **Upload to /**. *(Your existing `/config.json` stays untouched.)*
+4. Press **`Ctrl+D`** in the Shell pane (or power-cycle) to boot into the updated firmware and view live logs.
+
+### Alternative: Upload via `mpremote` CLI
 
 ```bash
 pip install mpremote
@@ -76,9 +86,9 @@ mpremote fs cp firmware/main.py firmware/buttons.py firmware/wifi_provision.py f
 mpremote reset
 ```
 
-3. **First-boot Wi-Fi Setup**:
-   - On first boot (or when holding **A + B** for ~3 s), the matrix displays `SETUP` and starts the open Wi-Fi AP **`YTM-Matrix-XXXX`**.
-   - Connect from your phone/laptop, open `http://192.168.4.1` if the captive portal does not pop up automatically, enter your home Wi-Fi SSID/password, optionally set the Pi 5 URL (leave blank for `_ytm-viz._tcp.local.` mDNS auto-discovery), and select panel rotation (`0` / `90` / `180` / `270`).
+### 3. First-Boot Wi-Fi & Server Setup
+- On first boot (or when holding **A + B** for ~3 s), the matrix displays `SETUP` and starts the open Wi-Fi AP **`YTM-Matrix-XXXX`**.
+- Connect from your phone or laptop, open `http://192.168.4.1` if the captive portal does not pop up automatically, select/enter your Wi-Fi **SSID** and **Password**, enter your required **Visualizer Server URL** (e.g. `http://192.168.1.50:8000` pointing to your Synology NAS or Pi), and optionally set Display Name and Panel Rotation (`0°` / `90°` / `180°` / `270°`).
 
 ## Host-Side Firmware Tests
 
