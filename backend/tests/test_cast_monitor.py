@@ -1,5 +1,6 @@
 """Unit tests for Google Nest Cast speaker selection and NowPlaying construction."""
 
+from types import SimpleNamespace
 from uuid import uuid4
 
 from ytm_visualizer.cast_monitor import (
@@ -261,3 +262,41 @@ def test_rescan_preserves_existing_playing_speakers_without_dropping_active_stat
     np = build_now_playing(speakers, selected_speaker_id=sid, source=SourceMode.CAST)
     assert np.active is True
     assert np.title == "Midnight City"
+
+
+def test_refresh_casts_worker_is_passive_and_never_launches_idle_devices():
+    media_ns = "urn:x-cast:com.google.cast.media"
+
+    def _make_fake_cast(app_id: str | None, namespaces: list[str]):
+        rc_calls: list[str] = []
+        mc_nocheck_calls: list[dict] = []
+
+        rc = SimpleNamespace(
+            app_id=app_id,
+            update_status=lambda: rc_calls.append("GET_STATUS"),
+        )
+
+        def _forbid_update_status():
+            raise AssertionError("must never call media_controller.update_status")
+
+        mc = SimpleNamespace(
+            namespace=media_ns,
+            update_status=_forbid_update_status,
+            send_message_nocheck=lambda msg: mc_nocheck_calls.append(msg),
+        )
+        sock = SimpleNamespace(receiver_controller=rc, app_namespaces=namespaces)
+        cast = SimpleNamespace(socket_client=sock, media_controller=mc)
+        return cast, rc_calls, mc_nocheck_calls
+
+    idle_tv, tv_rc_calls, tv_mc_calls = _make_fake_cast(None, [])
+    playing_sp, sp_rc_calls, sp_mc_calls = _make_fake_cast("2DB7CC49", [media_ns])
+
+    CastMonitor._refresh_casts_worker([idle_tv, playing_sp])
+
+    # Both devices receive a strictly read-only platform ReceiverController status query
+    assert tv_rc_calls == ["GET_STATUS"]
+    assert sp_rc_calls == ["GET_STATUS"]
+    # Idle TV / display has no media app open -> ZERO media messages sent (no launch!)
+    assert tv_mc_calls == []
+    # Active media speaker uses send_message_nocheck directly without launching anything
+    assert sp_mc_calls == [{"type": "GET_STATUS"}]

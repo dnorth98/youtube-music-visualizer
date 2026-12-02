@@ -353,11 +353,30 @@ class CastMonitor:
 
     @staticmethod
     def _refresh_casts_worker(casts: list[Any]) -> None:
+        """Passively refresh receiver & active-media status without EVER launching apps."""
         for cast in casts:
             try:
+                sock = getattr(cast, "socket_client", None)
+                if sock is None:
+                    continue
+                rc = getattr(sock, "receiver_controller", None)
+                if rc is not None and hasattr(rc, "update_status"):
+                    rc.update_status()
+
+                # Only poll media status when a running app already exposes the media
+                # namespace, and use send_message_nocheck so pychromecast NEVER launches
+                # the Default Media Receiver (CC1AD845) on idle speakers, displays, or TVs.
                 mc = getattr(cast, "media_controller", None)
-                if mc is not None and hasattr(mc, "update_status"):
-                    mc.update_status()
+                app_namespaces = getattr(sock, "app_namespaces", None) or ()
+                mc_ns = getattr(mc, "namespace", None)
+                if (
+                    mc is not None
+                    and mc_ns
+                    and mc_ns in app_namespaces
+                    and getattr(rc, "app_id", None)
+                    and hasattr(mc, "send_message_nocheck")
+                ):
+                    mc.send_message_nocheck({"type": "GET_STATUS"})
             except Exception:
                 pass
 
