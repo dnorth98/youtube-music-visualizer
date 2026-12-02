@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from .models import (
     AppSettings,
+    ArtPack,
     AudioMode,
     ColorTheme,
     DisplayMode,
@@ -62,6 +63,7 @@ def apply_env_overrides(
         ("YTM_VIZ_DISPLAY_MODE", "display_mode", DisplayMode),
         ("YTM_VIZ_COLOR_THEME", "color_theme", ColorTheme),
         ("YTM_VIZ_PIXEL_ART_SCENE", "pixel_art_scene", PixelArtScene),
+        ("YTM_VIZ_ART_PACK", "art_pack", ArtPack),
         ("YTM_VIZ_TEXT_STYLE", "text_style", TextStyle),
         ("YTM_VIZ_AUDIO_MODE", "audio_mode", AudioMode),
     )

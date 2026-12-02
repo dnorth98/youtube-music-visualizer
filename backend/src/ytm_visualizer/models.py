@@ -59,8 +59,16 @@ class ColorTheme(str, Enum):
     YTM_RED = "YTM_RED"
 
 
+class ArtPack(str, Enum):
+    CLASSIC = "CLASSIC"
+    BROFORCE = "BROFORCE"
+    SCIFI = "SCIFI"
+    SYNTHWAVE = "SYNTHWAVE"
+
+
 class PixelArtScene(str, Enum):
     AUTO = "AUTO"
+    # Classic Arcade
     MARIO = "MARIO"
     ZELDA_CAVE = "ZELDA_CAVE"
     DONKEY_KONG = "DONKEY_KONG"
@@ -70,6 +78,36 @@ class PixelArtScene(str, Enum):
     PACMAN = "PACMAN"
     DUCK_HUNT = "DUCK_HUNT"
     BREAKOUT = "BREAKOUT"
+    # Broforce
+    RAMBRO = "RAMBRO"
+    CHOPPER = "CHOPPER"
+    RED_BARREL = "RED_BARREL"
+    FREEDOM_EAGLE = "FREEDOM_EAGLE"
+    BROMINATOR = "BROMINATOR"
+    BRODATOR = "BRODATOR"
+    THE_BRODE = "THE_BRODE"
+    CHECKPOINT = "CHECKPOINT"
+    HELLFIRE = "HELLFIRE"
+    # 8-Bit Sci-Fi & Movies
+    LIGHTSABER = "LIGHTSABER"
+    DELOREAN = "DELOREAN"
+    GHOSTBUSTERS = "GHOSTBUSTERS"
+    MATRIX_RAIN = "MATRIX_RAIN"
+    TRON_CYCLES = "TRON_CYCLES"
+    ET_MOON = "ET_MOON"
+    TREX_STORM = "TREX_STORM"
+    JAWS_WAVE = "JAWS_WAVE"
+    STRANGER_WALL = "STRANGER_WALL"
+    # 80s Neon / Synthwave
+    OUTRUN_SUN = "OUTRUN_SUN"
+    CASSETTE = "CASSETTE"
+    BOOMBOX = "BOOMBOX"
+    NEON_PALMS = "NEON_PALMS"
+    VINYL_SPIN = "VINYL_SPIN"
+    ARCADE_CAB = "ARCADE_CAB"
+    LASER_PYRAMID = "LASER_PYRAMID"
+    CYBER_ROAD = "CYBER_ROAD"
+    VAPOR_SUN = "VAPOR_SUN"
 
 
 class TextStyle(str, Enum):
@@ -173,6 +211,7 @@ class DeviceNowPlayingPayload(BaseModel):
     duration_sec: float | None = None
     display_mode: DisplayMode = DisplayMode.VISUALIZER
     color_theme: ColorTheme = ColorTheme.RAINBOW
+    art_pack: ArtPack = ArtPack.CLASSIC
     pixel_art_scene: PixelArtScene = PixelArtScene.AUTO
     text_style: TextStyle = TextStyle.STATIC
     visualizer_style: VisualizerStyle = VisualizerStyle.BARS
@@ -220,6 +259,7 @@ class DeviceRegistrationResponse(BaseModel):
     device_id: str
     display_mode: DisplayMode
     color_theme: ColorTheme
+    art_pack: ArtPack = ArtPack.CLASSIC
     pixel_art_scene: PixelArtScene
     text_style: TextStyle
     visualizer_style: VisualizerStyle = VisualizerStyle.BARS
@@ -236,6 +276,7 @@ class AppSettings(BaseModel):
     source: SourceMode = SourceMode.CAST
     display_mode: DisplayMode = DisplayMode.VISUALIZER
     color_theme: ColorTheme = ColorTheme.RAINBOW
+    art_pack: ArtPack = ArtPack.CLASSIC
     pixel_art_scene: PixelArtScene = PixelArtScene.AUTO
     text_style: TextStyle = TextStyle.STATIC
     visualizer_style: VisualizerStyle = VisualizerStyle.BARS
@@ -252,6 +293,7 @@ class SettingsUpdate(BaseModel):
     source: SourceMode | None = None
     display_mode: DisplayMode | None = None
     color_theme: ColorTheme | None = None
+    art_pack: ArtPack | None = None
     pixel_art_scene: PixelArtScene | None = None
     text_style: TextStyle | None = None
     visualizer_style: VisualizerStyle | None = None

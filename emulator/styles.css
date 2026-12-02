@@ -495,6 +495,18 @@ h1 {
   border-top: 1px solid var(--border);
 }
 
+.pack-picker {
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 10px;
+}
+
+.pack-picker .seg-btn {
+  min-height: 34px;
+  padding: 6px 4px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
 .segmented.three-up { grid-template-columns: repeat(3, 1fr); }
 .segmented.four-up { grid-template-columns: repeat(2, 1fr); }
 

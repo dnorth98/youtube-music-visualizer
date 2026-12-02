@@ -5,6 +5,7 @@ from pathlib import Path
 from ytm_visualizer.config import ConfigStore, apply_env_overrides, default_config_path
 from ytm_visualizer.models import (
     AppSettings,
+    ArtPack,
     AudioMode,
     ColorTheme,
     DisplayMode,
@@ -29,7 +30,8 @@ def test_config_store_save_and_reload_roundtrip(tmp_path: Path):
         source=SourceMode.MOCK,
         display_mode=DisplayMode.PIXEL_ART,
         color_theme=ColorTheme.CYBERPUNK,
-        pixel_art_scene=PixelArtScene.ZELDA_CAVE,
+        art_pack=ArtPack.SCIFI,
+        pixel_art_scene=PixelArtScene.LIGHTSABER,
         text_style=TextStyle.SCROLL,
         selected_speaker_id="mock-nest-living",
         youtube_music_only=False,
@@ -64,6 +66,7 @@ def test_env_overrides_apply_valid_and_ignore_invalid(monkeypatch, tmp_path: Pat
             "YTM_VIZ_SOURCE": "mock",
             "YTM_VIZ_DISPLAY_MODE": "visualizer-only",
             "YTM_VIZ_COLOR_THEME": "neon",
+            "YTM_VIZ_ART_PACK": "broforce",
             "YTM_VIZ_PIXEL_ART_SCENE": "donkey-kong",
             "YTM_VIZ_TEXT_STYLE": "scroll",
             "YTM_VIZ_BRIGHTNESS": "0.42",
@@ -76,6 +79,7 @@ def test_env_overrides_apply_valid_and_ignore_invalid(monkeypatch, tmp_path: Pat
     assert overridden.source == SourceMode.MOCK
     assert overridden.display_mode == DisplayMode.VISUALIZER_ONLY
     assert overridden.color_theme == ColorTheme.NEON
+    assert overridden.art_pack == ArtPack.BROFORCE
     assert overridden.pixel_art_scene == PixelArtScene.DONKEY_KONG
     assert overridden.text_style == TextStyle.SCROLL
     assert overridden.brightness == 0.42

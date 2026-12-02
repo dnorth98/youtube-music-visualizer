@@ -68,6 +68,9 @@
   let settingsOpen = false;
   let galleryCards = [];
   let galleryFrameIndex = 0;
+  let loadedGalleryPack = null;
+  let galleryCache = {};
+  let galleryTickerStarted = false;
 
   let micContext = null;
   let micStream = null;
@@ -204,56 +207,78 @@
     }
   }
 
-  async function loadArtGallery() {
-    try {
-      const resp = await fetch("/api/pixel-art/previews");
-      if (!resp.ok) return;
-      const data = await resp.json();
-      const scenes = data.scenes || [];
-      artGalleryEl.innerHTML = "";
-      galleryCards = [];
+  function renderGalleryScenes(packId, scenes) {
+    artGalleryEl.innerHTML = "";
+    galleryCards = [];
+    loadedGalleryPack = packId;
 
-      for (const scene of scenes) {
-        const cardBtn = document.createElement("button");
-        cardBtn.type = "button";
-        cardBtn.className = "art-card";
-        cardBtn.dataset.sceneId = scene.id;
+    for (const scene of scenes) {
+      const cardBtn = document.createElement("button");
+      cardBtn.type = "button";
+      cardBtn.className = "art-card";
+      cardBtn.dataset.sceneId = scene.id;
 
-        const miniCanvas = document.createElement("canvas");
-        miniCanvas.width = 128;
-        miniCanvas.height = 128;
-        const miniCtx = miniCanvas.getContext("2d", { alpha: false });
+      const miniCanvas = document.createElement("canvas");
+      miniCanvas.width = 128;
+      miniCanvas.height = 128;
+      const miniCtx = miniCanvas.getContext("2d", { alpha: false });
 
-        const label = document.createElement("span");
-        label.className = "art-card-label";
-        label.textContent = scene.label;
+      const label = document.createElement("span");
+      label.className = "art-card-label";
+      label.textContent = scene.label;
 
-        cardBtn.appendChild(miniCanvas);
-        cardBtn.appendChild(label);
-        cardBtn.addEventListener("click", () => {
-          updateSettings({
-            pixel_art_scene: scene.id,
-            display_mode: "PIXEL_ART",
-          });
+      cardBtn.appendChild(miniCanvas);
+      cardBtn.appendChild(label);
+      cardBtn.addEventListener("click", () => {
+        updateSettings({
+          art_pack: packId,
+          pixel_art_scene: scene.id,
+          display_mode: "PIXEL_ART",
         });
+      });
 
-        artGalleryEl.appendChild(cardBtn);
-        const decodedFrames = (scene.frames_b64 || []).map(decodeBase64Bytes);
-        galleryCards.push({
-          id: scene.id,
-          el: cardBtn,
-          ctx: miniCtx,
-          frames: decodedFrames,
-        });
-      }
+      artGalleryEl.appendChild(cardBtn);
+      galleryCards.push({
+        id: scene.id,
+        el: cardBtn,
+        ctx: miniCtx,
+        frames: scene.frames,
+      });
+    }
 
-      updateGalleryHighlight();
-      tickGalleryFrames();
+    updateGalleryHighlight();
+    tickGalleryFrames();
+    if (!galleryTickerStarted) {
+      galleryTickerStarted = true;
       window.setInterval(() => {
         if (activeTab === "art") {
           tickGalleryFrames();
         }
       }, 650);
+    }
+  }
+
+  async function loadArtGallery(packId = null) {
+    const requestedPack = (packId || (currentSettings && currentSettings.art_pack) || "CLASSIC").toUpperCase();
+    if (galleryCache[requestedPack]) {
+      renderGalleryScenes(requestedPack, galleryCache[requestedPack]);
+      return;
+    }
+    try {
+      const url = packId
+        ? `/api/pixel-art/previews?pack=${encodeURIComponent(requestedPack)}`
+        : "/api/pixel-art/previews";
+      const resp = await fetch(url);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const resolvedPack = (data.pack || requestedPack).toUpperCase();
+      const decodedScenes = (data.scenes || []).map((scene) => ({
+        id: scene.id,
+        label: scene.label,
+        frames: (scene.frames_b64 || []).map(decodeBase64Bytes),
+      }));
+      galleryCache[resolvedPack] = decodedScenes;
+      renderGalleryScenes(resolvedPack, decodedScenes);
     } catch {
       // ignore non-critical gallery load error
     }
@@ -489,7 +514,14 @@
       }
     }
 
-    // 8-Bit Art gallery highlight + Auto Cycle button
+    // 8-Bit Art Pack & gallery highlight + Auto Cycle button
+    const activePack = (settings.art_pack || "CLASSIC").toUpperCase();
+    document.querySelectorAll("#art-pack-buttons .seg-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.pack === activePack);
+    });
+    if (loadedGalleryPack !== null && loadedGalleryPack !== activePack) {
+      loadArtGallery(activePack);
+    }
     autoArtBtn.classList.toggle("active-outline", settings.pixel_art_scene === "AUTO");
     pixelArtBadge.textContent = currentArtId;
     updateGalleryHighlight();
@@ -730,6 +762,14 @@
         updateSettings({ visualizer_style: btn.dataset.vizStyle })
       );
     });
+
+  document.querySelectorAll("#art-pack-buttons .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const packId = btn.dataset.pack;
+      updateSettings({ art_pack: packId, pixel_art_scene: "AUTO" });
+      loadArtGallery(packId);
+    });
+  });
 
   autoArtBtn.addEventListener("click", () => {
     updateSettings({ pixel_art_scene: "AUTO" });

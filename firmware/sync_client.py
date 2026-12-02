@@ -129,6 +129,14 @@ def parse_http_response(raw_bytes):
     return status_code, headers, body
 
 
+VALID_ART_PACKS = ("CLASSIC", "BROFORCE", "SCIFI", "SYNTHWAVE")
+
+
+def _norm_art_pack(val):
+    name = (val or "CLASSIC").strip().upper()
+    return name if name in VALID_ART_PACKS else "CLASSIC"
+
+
 class DeviceState:
 
     def __init__(self, brightness=0.95):
@@ -146,6 +154,7 @@ class DeviceState:
 
         self.display_mode = "VISUALIZER"
         self.color_theme = "RAINBOW"
+        self.art_pack = "CLASSIC"
         self.pixel_art_scene = "AUTO"
         self.text_style = "STATIC"
         self.visualizer_style = "BARS"
@@ -160,6 +169,7 @@ class DeviceState:
         self._override_until_ms = {
             "display_mode": None,
             "color_theme": None,
+            "art_pack": None,
             "pixel_art_scene": None,
             "visualizer_style": None,
             "brightness": None,
@@ -215,6 +225,12 @@ class DeviceState:
             and payload.get("color_theme")
         ):
             self.color_theme = str(payload["color_theme"]).upper()
+        if (
+            (not skip_fields or "art_pack" not in skip_fields)
+            and self._can_overwrite("art_pack", now_ms)
+            and payload.get("art_pack")
+        ):
+            self.art_pack = _norm_art_pack(payload["art_pack"])
         if (
             (not skip_fields or "pixel_art_scene" not in skip_fields)
             and self._can_overwrite("pixel_art_scene", now_ms)
@@ -313,6 +329,8 @@ class DeviceState:
             self.display_mode = str(resp["display_mode"]).upper()
         if resp.get("color_theme"):
             self.color_theme = str(resp["color_theme"]).upper()
+        if resp.get("art_pack"):
+            self.art_pack = _norm_art_pack(resp["art_pack"])
         if resp.get("pixel_art_scene"):
             self.pixel_art_scene = str(resp["pixel_art_scene"]).upper()
         if resp.get("text_style"):
@@ -339,6 +357,8 @@ class DeviceState:
                 self.display_mode = str(settings["display_mode"]).upper()
             if settings.get("color_theme"):
                 self.color_theme = str(settings["color_theme"]).upper()
+            if settings.get("art_pack"):
+                self.art_pack = _norm_art_pack(settings["art_pack"])
             if settings.get("pixel_art_scene"):
                 self.pixel_art_scene = str(settings["pixel_art_scene"]).upper()
             if settings.get("text_style"):
@@ -377,6 +397,8 @@ class DeviceState:
                 self.display_mode = str(snapshot["display_mode"]).upper()
             if snapshot.get("color_theme"):
                 self.color_theme = str(snapshot["color_theme"]).upper()
+            if snapshot.get("art_pack"):
+                self.art_pack = _norm_art_pack(snapshot["art_pack"])
             if snapshot.get("pixel_art_scene"):
                 self.pixel_art_scene = str(snapshot["pixel_art_scene"]).upper()
             if snapshot.get("text_style"):
@@ -478,6 +500,7 @@ class DeviceState:
             "duration_sec": self.duration_sec,
             "display_mode": self.display_mode,
             "color_theme": self.color_theme,
+            "art_pack": self.art_pack,
             "pixel_art_scene": self.pixel_art_scene,
             "text_style": self.text_style,
             "visualizer_style": self.visualizer_style,

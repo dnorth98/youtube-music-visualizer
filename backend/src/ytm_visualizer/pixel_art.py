@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 from typing import Protocol
 
-from .models import PixelArtScene
+from . import art_pack_broforce, art_pack_scifi, art_pack_synthwave
+from .models import ArtPack, PixelArtScene
 
 PIXEL_ART_CYCLE: tuple[PixelArtScene, ...] = (
     PixelArtScene.MARIO,
@@ -32,6 +33,63 @@ PIXEL_ART_CATALOG: tuple[dict[str, str], ...] = (
     {"id": PixelArtScene.BREAKOUT.value, "label": "Breakout"},
 )
 
+ART_PACK_CATALOG: tuple[dict[str, str], ...] = (
+    {"id": ArtPack.CLASSIC.value, "label": "Classic"},
+    {"id": ArtPack.BROFORCE.value, "label": "Broforce"},
+    {"id": ArtPack.SCIFI.value, "label": "Sci-Fi"},
+    {"id": ArtPack.SYNTHWAVE.value, "label": "80s Neon"},
+)
+
+PACK_SCENES: dict[ArtPack, tuple[PixelArtScene, ...]] = {
+    ArtPack.CLASSIC: PIXEL_ART_CYCLE,
+    ArtPack.BROFORCE: tuple(PixelArtScene(s[0]) for s in art_pack_broforce.SCENES),
+    ArtPack.SCIFI: tuple(PixelArtScene(s[0]) for s in art_pack_scifi.SCENES),
+    ArtPack.SYNTHWAVE: tuple(PixelArtScene(s[0]) for s in art_pack_synthwave.SCENES),
+}
+
+PACK_CATALOG: dict[ArtPack, tuple[dict[str, str], ...]] = {
+    ArtPack.CLASSIC: PIXEL_ART_CATALOG,
+    ArtPack.BROFORCE: tuple({"id": s[0], "label": s[1]} for s in art_pack_broforce.SCENES),
+    ArtPack.SCIFI: tuple({"id": s[0], "label": s[1]} for s in art_pack_scifi.SCENES),
+    ArtPack.SYNTHWAVE: tuple({"id": s[0], "label": s[1]} for s in art_pack_synthwave.SCENES),
+}
+
+SCENE_OSD_LABELS: dict[str, str] = {
+    "AUTO": "AUTO",
+    "MARIO": "MARIO",
+    "ZELDA_CAVE": "ZELDA",
+    "DONKEY_KONG": "DK",
+    "GALAGA": "GALAGA",
+    "SPACE_INVADERS": "INVADERS",
+    "TETRIS": "TETRIS",
+    "PACMAN": "PACMAN",
+    "DUCK_HUNT": "DUCK",
+    "BREAKOUT": "BREAKOUT",
+}
+for _pack_mod in (art_pack_broforce, art_pack_scifi, art_pack_synthwave):
+    for _sid, _label, _osd in _pack_mod.SCENES:
+        SCENE_OSD_LABELS[_sid] = _osd
+
+
+def get_pack_scenes(pack: ArtPack = ArtPack.CLASSIC) -> tuple[PixelArtScene, ...]:
+    """Return the ordered tuple of 9 scenes belonging to `pack`."""
+    return PACK_SCENES.get(pack, PIXEL_ART_CYCLE)
+
+
+def get_pack_catalog(pack: ArtPack = ArtPack.CLASSIC) -> tuple[dict[str, str], ...]:
+    """Return gallery id/label catalog entries for `pack`."""
+    return PACK_CATALOG.get(pack, PIXEL_ART_CATALOG)
+
+
+def pack_for_scene(scene: PixelArtScene) -> ArtPack | None:
+    """Return the ArtPack owning `scene`, or None for AUTO / unknown."""
+    if scene == PixelArtScene.AUTO:
+        return None
+    for pack, scenes in PACK_SCENES.items():
+        if scene in scenes:
+            return pack
+    return None
+
 
 class PixelCanvas(Protocol):
     def set_pixel(
@@ -53,12 +111,15 @@ class PixelCanvas(Protocol):
     ) -> None: ...
 
 
-def resolve_scene(scene: PixelArtScene, t_sec: float) -> PixelArtScene:
-    """Resolve AUTO into the active cycling scene based on elapsed seconds."""
-    if scene != PixelArtScene.AUTO:
+def resolve_scene(
+    scene: PixelArtScene, t_sec: float, pack: ArtPack = ArtPack.CLASSIC
+) -> PixelArtScene:
+    """Resolve AUTO (or cross-pack fallback) into the active cycling scene."""
+    scenes = get_pack_scenes(pack)
+    if scene != PixelArtScene.AUTO and scene in scenes:
         return scene
-    idx = int(max(0.0, t_sec) // SCENE_DURATION_SEC) % len(PIXEL_ART_CYCLE)
-    return PIXEL_ART_CYCLE[idx]
+    idx = int(max(0.0, t_sec) // SCENE_DURATION_SEC) % len(scenes)
+    return scenes[idx]
 
 
 def _draw_sprite(
@@ -1001,9 +1062,20 @@ def render_pixel_art(
     canvas: PixelCanvas,
     scene: PixelArtScene,
     t_sec: float,
+    pack: ArtPack = ArtPack.CLASSIC,
 ) -> str:
     """Render the selected (or auto-cycling) 8-bit game art scene and return its id."""
-    active = resolve_scene(scene, t_sec)
+    owner_pack = pack_for_scene(scene)
+    active_pack = owner_pack if owner_pack is not None else pack
+    active = resolve_scene(scene, t_sec, pack=active_pack)
+    sid = active.value
+    if art_pack_broforce.render_scene(canvas, sid, t_sec):
+        return sid.lower()
+    if art_pack_scifi.render_scene(canvas, sid, t_sec):
+        return sid.lower()
+    if art_pack_synthwave.render_scene(canvas, sid, t_sec):
+        return sid.lower()
+
     if active == PixelArtScene.ZELDA_CAVE:
         _render_zelda_cave(canvas, t_sec)
     elif active == PixelArtScene.DONKEY_KONG:

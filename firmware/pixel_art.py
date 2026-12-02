@@ -1,6 +1,8 @@
 """Animated 32x32 8-bit video game art scenes for MicroPython & host tests."""
 
+import gc
 import math
+import sys
 
 PIXEL_ART_CYCLE = (
     "MARIO",
@@ -15,16 +17,152 @@ PIXEL_ART_CYCLE = (
 )
 SCENE_DURATION_SEC = 12.0
 
+PACK_SCENES = {
+    "CLASSIC": PIXEL_ART_CYCLE,
+    "BROFORCE": (
+        "RAMBRO",
+        "CHOPPER",
+        "RED_BARREL",
+        "FREEDOM_EAGLE",
+        "BROMINATOR",
+        "BRODATOR",
+        "THE_BRODE",
+        "CHECKPOINT",
+        "HELLFIRE",
+    ),
+    "SCIFI": (
+        "LIGHTSABER",
+        "DELOREAN",
+        "GHOSTBUSTERS",
+        "MATRIX_RAIN",
+        "TRON_CYCLES",
+        "ET_MOON",
+        "TREX_STORM",
+        "JAWS_WAVE",
+        "STRANGER_WALL",
+    ),
+    "SYNTHWAVE": (
+        "OUTRUN_SUN",
+        "CASSETTE",
+        "BOOMBOX",
+        "NEON_PALMS",
+        "VINYL_SPIN",
+        "ARCADE_CAB",
+        "LASER_PYRAMID",
+        "CYBER_ROAD",
+        "VAPOR_SUN",
+    ),
+}
 
-def resolve_scene(scene, t_sec):
-    """Resolve AUTO into the active cycling scene based on elapsed seconds."""
+SCENE_OSD_LABELS = {
+    "AUTO": "AUTO",
+    "MARIO": "MARIO",
+    "ZELDA_CAVE": "ZELDA",
+    "DONKEY_KONG": "DK",
+    "GALAGA": "GALAGA",
+    "SPACE_INVADERS": "INVADERS",
+    "TETRIS": "TETRIS",
+    "PACMAN": "PACMAN",
+    "DUCK_HUNT": "DUCK",
+    "BREAKOUT": "BREAKOUT",
+    "RAMBRO": "RAMBRO",
+    "CHOPPER": "CHOPPER",
+    "RED_BARREL": "BARREL",
+    "FREEDOM_EAGLE": "FREEDOM",
+    "BROMINATOR": "T-800",
+    "BRODATOR": "BRODATOR",
+    "THE_BRODE": "BRODE",
+    "CHECKPOINT": "FLAG",
+    "HELLFIRE": "HELLFIRE",
+    "LIGHTSABER": "SABER",
+    "DELOREAN": "DELOREAN",
+    "GHOSTBUSTERS": "GHOST",
+    "MATRIX_RAIN": "MATRIX",
+    "TRON_CYCLES": "TRON",
+    "ET_MOON": "ET MOON",
+    "TREX_STORM": "T-REX",
+    "JAWS_WAVE": "JAWS",
+    "STRANGER_WALL": "STRANGER",
+    "OUTRUN_SUN": "OUTRUN",
+    "CASSETTE": "TAPE",
+    "BOOMBOX": "BOOMBOX",
+    "NEON_PALMS": "PALMS",
+    "VINYL_SPIN": "VINYL",
+    "ARCADE_CAB": "ARCADE",
+    "LASER_PYRAMID": "PYRAMID",
+    "CYBER_ROAD": "HIGHWAY",
+    "VAPOR_SUN": "VAPOR",
+}
+
+_EXTRA_PACK_MODULES = {
+    "BROFORCE": "art_broforce",
+    "SCIFI": "art_scifi",
+    "SYNTHWAVE": "art_synthwave",
+}
+_ACTIVE_PACK_MOD_NAME = None
+_ACTIVE_PACK_MOD = None
+
+
+def get_pack_scenes(pack="CLASSIC"):
+    """Return the ordered tuple of 9 scene ids belonging to `pack`."""
+    key = (pack or "CLASSIC").strip().upper()
+    return PACK_SCENES.get(key, PIXEL_ART_CYCLE)
+
+
+def pack_for_scene(scene):
+    """Return the pack name owning `scene`, or None for AUTO / unknown."""
+    name = (scene or "").strip().upper()
+    if not name or name == "AUTO":
+        return None
+    for pack_name, scenes in PACK_SCENES.items():
+        if name in scenes:
+            return pack_name
+    return None
+
+
+def _unload_extra_packs(keep=None):
+    global _ACTIVE_PACK_MOD_NAME, _ACTIVE_PACK_MOD
+    unloaded = False
+    for mod_name in _EXTRA_PACK_MODULES.values():
+        if mod_name == keep:
+            continue
+        if mod_name in sys.modules:
+            del sys.modules[mod_name]
+            unloaded = True
+    if _ACTIVE_PACK_MOD_NAME != keep:
+        _ACTIVE_PACK_MOD_NAME = None
+        _ACTIVE_PACK_MOD = None
+    if unloaded:
+        gc.collect()
+
+
+def _load_pack_module(pack_name):
+    global _ACTIVE_PACK_MOD_NAME, _ACTIVE_PACK_MOD
+    mod_name = _EXTRA_PACK_MODULES.get(pack_name)
+    if mod_name is None:
+        _unload_extra_packs(keep=None)
+        return None
+    _unload_extra_packs(keep=mod_name)
+    if (
+        _ACTIVE_PACK_MOD_NAME == mod_name
+        and _ACTIVE_PACK_MOD is not None
+        and mod_name in sys.modules
+    ):
+        return _ACTIVE_PACK_MOD
+    mod = __import__(mod_name)
+    _ACTIVE_PACK_MOD_NAME = mod_name
+    _ACTIVE_PACK_MOD = mod
+    return mod
+
+
+def resolve_scene(scene, t_sec, pack="CLASSIC"):
+    """Resolve AUTO (or cross-pack fallback) into the active cycling scene."""
+    scenes = get_pack_scenes(pack)
     name = (scene or "AUTO").strip().upper()
-    if name != "AUTO" and name in PIXEL_ART_CYCLE:
+    if name != "AUTO" and name in scenes:
         return name
-    if name != "AUTO":
-        return "MARIO"
-    idx = int(max(0.0, t_sec) // SCENE_DURATION_SEC) % len(PIXEL_ART_CYCLE)
-    return PIXEL_ART_CYCLE[idx]
+    idx = int(max(0.0, t_sec) // SCENE_DURATION_SEC) % len(scenes)
+    return scenes[idx]
 
 
 _SPRITE_CACHE = {}
@@ -923,9 +1061,14 @@ def _render_breakout(canvas, t_sec):
     canvas.fill_rect(bx, by, 2, 2, (255, 255, 255))
 
 
-def render_pixel_art(canvas, scene, t_sec):
+def render_pixel_art(canvas, scene, t_sec, pack="CLASSIC"):
     """Render the selected (or auto-cycling) 8-bit game art scene and return its id."""
-    active = resolve_scene(scene, t_sec)
+    owner_pack = pack_for_scene(scene)
+    active_pack = owner_pack if owner_pack is not None else ((pack or "CLASSIC").strip().upper())
+    active = resolve_scene(scene, t_sec, pack=active_pack)
+    mod = _load_pack_module(active_pack)
+    if mod is not None and mod.render_scene(canvas, active, t_sec):
+        return active.lower()
     if active == "ZELDA_CAVE":
         _render_zelda_cave(canvas, t_sec)
     elif active == "DONKEY_KONG":

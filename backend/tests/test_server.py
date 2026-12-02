@@ -4,7 +4,7 @@ import base64
 
 from fastapi.testclient import TestClient
 
-from ytm_visualizer.models import ColorTheme, DisplayMode, PixelArtScene, SourceMode, TextStyle
+from ytm_visualizer.models import ArtPack, ColorTheme, DisplayMode, PixelArtScene, SourceMode, TextStyle
 from ytm_visualizer.renderer import FRAME_BYTE_LEN
 from ytm_visualizer.server import _resolve_emulator_dir, create_app
 
@@ -35,6 +35,7 @@ def test_static_ui_and_state_endpoints():
             "VISUALIZER_ONLY",
             "viz-style-buttons",
             "quick-viz-style-buttons",
+            "art-pack-buttons",
         ):
             assert expected in root_resp.text
 
@@ -450,3 +451,45 @@ def test_resolve_emulator_dir_honors_env_override(monkeypatch, tmp_path):
     custom_dir.mkdir()
     monkeypatch.setenv("YTM_VIZ_EMULATOR_DIR", str(custom_dir))
     assert _resolve_emulator_dir() == custom_dir
+
+
+def test_art_pack_previews_switching_and_button_a_cycling():
+    with _make_test_client() as client:
+        for pack, expected_first in (
+            (ArtPack.CLASSIC, "MARIO"),
+            (ArtPack.BROFORCE, "RAMBRO"),
+            (ArtPack.SCIFI, "LIGHTSABER"),
+            (ArtPack.SYNTHWAVE, "OUTRUN_SUN"),
+        ):
+            resp = client.get(f"/api/pixel-art/previews?pack={pack.value}")
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["pack"] == pack.value
+            assert len(data["packs"]) == 4
+            assert len(data["scenes"]) == 9
+            assert data["scenes"][0]["id"] == expected_first
+            assert len(data["scenes"][0]["frames_b64"]) == 10
+
+        # Switch to BROFORCE pack in PIXEL_ART mode -> resets scene to AUTO and syncs device payload
+        upd = client.post(
+            "/api/settings",
+            json={"display_mode": "PIXEL_ART", "art_pack": "BROFORCE"},
+        )
+        assert upd.status_code == 200
+        snap = upd.json()
+        assert snap["settings"]["art_pack"] == ArtPack.BROFORCE.value
+        assert snap["settings"]["pixel_art_scene"] == PixelArtScene.AUTO.value
+
+        dev = client.get("/api/device/now-playing").json()
+        assert dev["art_pack"] == ArtPack.BROFORCE.value
+
+        # Button A in PIXEL_ART cycles Broforce's 9 scenes + AUTO
+        client.post("/api/settings", json={"pixel_art_scene": "RAMBRO"})
+        a_resp = client.post("/api/hardware/button/a")
+        assert a_resp.status_code == 200
+        a_snap = a_resp.json()
+        assert a_snap["settings"]["art_pack"] == ArtPack.BROFORCE.value
+        assert a_snap["settings"]["pixel_art_scene"] == PixelArtScene.CHOPPER.value
+        assert a_snap["overlay"]["overlay_type"] == "art"
+        assert a_snap["overlay"]["mode"] == PixelArtScene.CHOPPER.value
+        assert a_snap["overlay"]["total"] == 10

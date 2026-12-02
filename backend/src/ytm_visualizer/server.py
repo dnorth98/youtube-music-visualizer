@@ -24,6 +24,7 @@ from .mdns import BackendMDNSAdvertiser
 from .mock_source import MockSource
 from .models import (
     AppSettings,
+    ArtPack,
     ColorPalette,
     ColorTheme,
     DeviceNowPlayingPayload,
@@ -40,7 +41,14 @@ from .models import (
     StateSnapshot,
     VisualizerStyle,
 )
-from .pixel_art import PIXEL_ART_CATALOG, PIXEL_ART_CYCLE, render_pixel_art, resolve_scene
+from .pixel_art import (
+    ART_PACK_CATALOG,
+    get_pack_catalog,
+    get_pack_scenes,
+    pack_for_scene,
+    render_pixel_art,
+    resolve_scene,
+)
 from .renderer import (
     MATRIX_HEIGHT,
     MATRIX_WIDTH,
@@ -176,11 +184,14 @@ class VisualizerController:
         }
 
     @staticmethod
-    def _make_art_overlay(scene: PixelArtScene) -> dict[str, Any]:
+    def _make_art_overlay(
+        scene: PixelArtScene, pack: ArtPack = ArtPack.CLASSIC
+    ) -> dict[str, Any]:
+        scenes = get_pack_scenes(pack)
         if scene == PixelArtScene.AUTO:
             idx = 0
-        elif scene in PIXEL_ART_CYCLE:
-            idx = PIXEL_ART_CYCLE.index(scene) + 1
+        elif scene in scenes:
+            idx = scenes.index(scene) + 1
         else:
             idx = 0
         return {
@@ -190,7 +201,7 @@ class VisualizerController:
             "mode": scene.value,
             "is_group": False,
             "index": idx,
-            "total": len(PIXEL_ART_CYCLE) + 1,
+            "total": len(scenes) + 1,
             "duration_sec": 1.8,
             "expires_mono": time.monotonic() + 1.8,
             "message": None,
@@ -267,15 +278,40 @@ class VisualizerController:
                         "expires_mono": time.monotonic() + 2.5,
                         "message": None,
                     }
+            if "art_pack" in fields and update.art_pack is not None:
+                pack_changed = update.art_pack != self.settings.art_pack
+                self.settings.art_pack = update.art_pack
+                pack_scenes = get_pack_scenes(update.art_pack)
+                if "pixel_art_scene" not in fields or update.pixel_art_scene is None:
+                    if (
+                        self.settings.pixel_art_scene != PixelArtScene.AUTO
+                        and self.settings.pixel_art_scene not in pack_scenes
+                    ) or pack_changed:
+                        self.settings.pixel_art_scene = PixelArtScene.AUTO
+                if (
+                    pack_changed
+                    and self.settings.display_mode == DisplayMode.PIXEL_ART
+                    and "display_mode" not in fields
+                    and "pixel_art_scene" not in fields
+                ):
+                    self._overlay_data = self._make_art_overlay(
+                        self.settings.pixel_art_scene, self.settings.art_pack
+                    )
             if "pixel_art_scene" in fields and update.pixel_art_scene is not None:
                 art_changed = update.pixel_art_scene != self.settings.pixel_art_scene
                 self.settings.pixel_art_scene = update.pixel_art_scene
+                if "art_pack" not in fields:
+                    owner = pack_for_scene(update.pixel_art_scene)
+                    if owner is not None:
+                        self.settings.art_pack = owner
                 if (
                     art_changed
                     and self.settings.display_mode == DisplayMode.PIXEL_ART
                     and "display_mode" not in fields
                 ):
-                    self._overlay_data = self._make_art_overlay(update.pixel_art_scene)
+                    self._overlay_data = self._make_art_overlay(
+                        update.pixel_art_scene, self.settings.art_pack
+                    )
             if "text_style" in fields and update.text_style is not None:
                 self.settings.text_style = update.text_style
             if "visualizer_style" in fields and update.visualizer_style is not None:
@@ -334,20 +370,21 @@ class VisualizerController:
         with self._lock:
             mode = self.settings.display_mode
             if mode == DisplayMode.PIXEL_ART:
+                scenes = get_pack_scenes(self.settings.art_pack)
                 cur = self.settings.pixel_art_scene
-                if cur == PixelArtScene.AUTO:
-                    displayed = resolve_scene(cur, t_sec)
-                    idx = PIXEL_ART_CYCLE.index(displayed)
-                    self.settings.pixel_art_scene = PIXEL_ART_CYCLE[
-                        (idx + 1) % len(PIXEL_ART_CYCLE)
-                    ]
+                if cur == PixelArtScene.AUTO or cur not in scenes:
+                    displayed = resolve_scene(cur, t_sec, pack=self.settings.art_pack)
+                    idx = scenes.index(displayed)
+                    self.settings.pixel_art_scene = scenes[(idx + 1) % len(scenes)]
                 else:
-                    idx = PIXEL_ART_CYCLE.index(cur)
-                    if idx + 1 >= len(PIXEL_ART_CYCLE):
+                    idx = scenes.index(cur)
+                    if idx + 1 >= len(scenes):
                         self.settings.pixel_art_scene = PixelArtScene.AUTO
                     else:
-                        self.settings.pixel_art_scene = PIXEL_ART_CYCLE[idx + 1]
-                self._overlay_data = self._make_art_overlay(self.settings.pixel_art_scene)
+                        self.settings.pixel_art_scene = scenes[idx + 1]
+                self._overlay_data = self._make_art_overlay(
+                    self.settings.pixel_art_scene, self.settings.art_pack
+                )
                 self.config_store.save(self.settings)
                 return self.get_snapshot()
 
@@ -482,6 +519,7 @@ class VisualizerController:
             device_id=req.device_id,
             display_mode=settings.display_mode,
             color_theme=settings.color_theme,
+            art_pack=settings.art_pack,
             pixel_art_scene=settings.pixel_art_scene,
             text_style=settings.text_style,
             visualizer_style=settings.visualizer_style,
@@ -496,20 +534,21 @@ class VisualizerController:
             return [dev.model_copy(deep=True) for dev in self._devices.values()]
 
     def next_pixel_art(self) -> StateSnapshot:
-        """Cycle through the 8-bit game art scenes (Mario -> ... -> Auto)."""
+        """Cycle through the 8-bit game art scenes of the active pack."""
         t_sec = time.monotonic() - self._start_mono
         with self._lock:
+            scenes = get_pack_scenes(self.settings.art_pack)
             cur = self.settings.pixel_art_scene
-            if cur == PixelArtScene.AUTO:
-                displayed = resolve_scene(cur, t_sec)
-                idx = PIXEL_ART_CYCLE.index(displayed)
-                self.settings.pixel_art_scene = PIXEL_ART_CYCLE[(idx + 1) % len(PIXEL_ART_CYCLE)]
+            if cur == PixelArtScene.AUTO or cur not in scenes:
+                displayed = resolve_scene(cur, t_sec, pack=self.settings.art_pack)
+                idx = scenes.index(displayed)
+                self.settings.pixel_art_scene = scenes[(idx + 1) % len(scenes)]
             else:
-                idx = PIXEL_ART_CYCLE.index(cur)
-                if idx + 1 >= len(PIXEL_ART_CYCLE):
+                idx = scenes.index(cur)
+                if idx + 1 >= len(scenes):
                     self.settings.pixel_art_scene = PixelArtScene.AUTO
                 else:
-                    self.settings.pixel_art_scene = PIXEL_ART_CYCLE[idx + 1]
+                    self.settings.pixel_art_scene = scenes[idx + 1]
             self.config_store.save(self.settings)
         return self.get_snapshot()
 
@@ -571,7 +610,9 @@ class VisualizerController:
         )
         t_sec = time.monotonic() - self._start_mono
         overlay = self._get_active_overlay()
-        current_art = resolve_scene(settings.pixel_art_scene, t_sec).value.lower()
+        current_art = resolve_scene(
+            settings.pixel_art_scene, t_sec, pack=settings.art_pack
+        ).value.lower()
         return (
             settings,
             speakers,
@@ -631,6 +672,7 @@ class VisualizerController:
             duration_sec=round(np.duration_sec, 2) if np.duration_sec is not None else None,
             display_mode=settings.display_mode,
             color_theme=settings.color_theme,
+            art_pack=settings.art_pack,
             pixel_art_scene=settings.pixel_art_scene,
             text_style=settings.text_style,
             visualizer_style=settings.visualizer_style,
@@ -669,25 +711,29 @@ class VisualizerController:
             brightness=settings.brightness,
             text_style=settings.text_style,
             visualizer_style=settings.visualizer_style,
+            art_pack=settings.art_pack,
         )
         snapshot = self._build_snapshot(settings, speakers, active_count, np, overlay, current_art)
         return rgb, t_sec, snapshot
 
-    def get_pixel_art_previews(self) -> list[dict[str, Any]]:
-        """Render and cache animated 8-bit preview keyframes for all gallery scenes."""
+    def get_pixel_art_previews(self, pack: ArtPack | None = None) -> list[dict[str, Any]]:
+        """Render and cache animated 8-bit preview keyframes for a given art pack."""
         with self._lock:
-            cached = getattr(self, "_pixel_art_previews_cache", None)
-            if cached is not None:
-                return cached
+            target_pack = pack if pack is not None else self.settings.art_pack
+            cache_map: dict[ArtPack, list[dict[str, Any]]] = getattr(
+                self, "_pixel_art_previews_cache", {}
+            )
+            if isinstance(cache_map, dict) and target_pack in cache_map:
+                return cache_map[target_pack]
 
         previews: list[dict[str, Any]] = []
         sample_times = [i * 0.8 for i in range(10)]
-        for entry in PIXEL_ART_CATALOG:
+        for entry in get_pack_catalog(target_pack):
             scene = PixelArtScene(entry["id"])
             frames_b64: list[str] = []
             for t in sample_times:
                 canvas = Matrix32Canvas()
-                render_pixel_art(canvas, scene, t)
+                render_pixel_art(canvas, scene, t, pack=target_pack)
                 frames_b64.append(base64.b64encode(bytes(canvas.buf)).decode("ascii"))
             previews.append(
                 {
@@ -700,7 +746,11 @@ class VisualizerController:
             )
 
         with self._lock:
-            self._pixel_art_previews_cache = previews
+            cache_map = getattr(self, "_pixel_art_previews_cache", {})
+            if not isinstance(cache_map, dict):
+                cache_map = {}
+            cache_map[target_pack] = previews
+            self._pixel_art_previews_cache = cache_map
         return previews
 
 
@@ -828,8 +878,13 @@ def create_app(
         return controller.next_pixel_art()
 
     @app.get("/api/pixel-art/previews")
-    async def get_pixel_art_previews() -> dict[str, Any]:
-        return {"scenes": controller.get_pixel_art_previews()}
+    async def get_pixel_art_previews(pack: ArtPack | None = Query(default=None)) -> dict[str, Any]:
+        target_pack = pack if pack is not None else controller.settings.art_pack
+        return {
+            "pack": target_pack.value,
+            "packs": list(ART_PACK_CATALOG),
+            "scenes": controller.get_pixel_art_previews(target_pack),
+        }
 
     @app.get("/api/device/now-playing", response_model=DeviceNowPlayingPayload)
     async def get_device_now_playing(
@@ -887,6 +942,7 @@ def create_app(
                     snapshot.settings.source,
                     snapshot.settings.display_mode,
                     snapshot.settings.color_theme,
+                    snapshot.settings.art_pack,
                     snapshot.settings.pixel_art_scene,
                     snapshot.settings.text_style,
                     snapshot.settings.visualizer_style,

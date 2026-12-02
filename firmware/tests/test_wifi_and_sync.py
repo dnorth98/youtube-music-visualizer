@@ -933,3 +933,92 @@ def test_matrix_app_mode_specific_button_a_in_pixel_art_and_visualizer_only():
         _run_coro(coro)
     spawned.clear()
     assert app.client.button_calls == ["a"]
+
+
+def test_art_pack_sync_and_pack_scoped_button_a():
+    import main as main_mod
+
+    state = DeviceState()
+    assert state.art_pack == "CLASSIC"
+    assert state.to_render_dict()["art_pack"] == "CLASSIC"
+
+    state.apply_registration({"art_pack": "BROFORCE"})
+    assert state.art_pack == "BROFORCE"
+    assert state.to_render_dict()["art_pack"] == "BROFORCE"
+
+    # skip_fields guards pending art_pack; without it, now_playing updates cleanly
+    state.apply_now_playing(
+        {"active": False, "state": "IDLE", "art_pack": "SCIFI"},
+        now_ms=10000,
+        skip_fields={"art_pack": "BROFORCE"},
+    )
+    assert state.art_pack == "BROFORCE"
+    state.apply_now_playing({"active": False, "state": "IDLE", "art_pack": "SYNTHWAVE"}, now_ms=11000)
+    assert state.art_pack == "SYNTHWAVE"
+
+    # Compact & legacy snapshots both update art_pack
+    state.apply_button_snapshot("settings", {"art_pack": "SCIFI", "display_mode": "PIXEL_ART"}, now_ms=12000)
+    assert state.art_pack == "SCIFI"
+    state.apply_button_snapshot(
+        "settings",
+        {"settings": {"art_pack": "invalid_pack", "display_mode": "PIXEL_ART"}},
+        now_ms=13000,
+    )
+    assert state.art_pack == "CLASSIC"
+
+    # Button A in PIXEL_ART cycles the active pack's 9 scenes + AUTO
+    app = main_mod.MatrixApp.__new__(main_mod.MatrixApp)
+    app.cfg = {"brightness": 0.95}
+    app.config_path = "/tmp/unused.json"
+    app.state = DeviceState()
+    app.state.display_mode = "PIXEL_ART"
+    app.state.art_pack = "BROFORCE"
+    app.state.pixel_art_scene = "RAMBRO"
+    app.speaker_overlay = None
+    app.local_osd = None
+    app.setup_requested = False
+    app._boot_ms = 0
+    app._bg_tasks = set()
+    app._button_inflight = 0
+    app._local_overlay_until_ms = None
+    app._pending_settings = {}
+    app._settings_gen = 0
+    app._settings_flushing = False
+    app._button_a_seq = 0
+    spawned = []
+    app._spawn = lambda coro: spawned.append(coro) or None
+
+    class PackClient:
+        def __init__(self):
+            self.patches = []
+
+        async def update_settings(self, patch):
+            self.patches.append(dict(patch))
+            return {
+                "active": False,
+                "state": "IDLE",
+                "display_mode": "PIXEL_ART",
+                "art_pack": "BROFORCE",
+                "pixel_art_scene": patch.get("pixel_art_scene", app.state.pixel_art_scene),
+                "active_speaker_count": 0,
+            }
+
+    app.client = PackClient()
+
+    app._handle_button_event("a_short", now_ms=1000)
+    assert app.state.pixel_art_scene == "CHOPPER"
+    assert app.local_osd["kind"] == "art"
+    assert app.local_osd["mode"] == "CHOPPER"
+    for coro in spawned:
+        _run_coro(coro)
+    spawned.clear()
+    assert app.client.patches[-1] == {"pixel_art_scene": "CHOPPER"}
+
+    app.state.pixel_art_scene = "HELLFIRE"
+    app._handle_button_event("a_short", now_ms=2000)
+    assert app.state.pixel_art_scene == "AUTO"
+    assert app.local_osd["mode"] == "AUTO"
+    for coro in spawned:
+        _run_coro(coro)
+    spawned.clear()
+    assert app.client.patches[-1] == {"pixel_art_scene": "AUTO"}

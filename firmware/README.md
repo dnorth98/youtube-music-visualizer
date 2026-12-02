@@ -34,7 +34,7 @@ Both the case tactile switches (`GP27` / `GP19`) and the Interstate 75 W's onboa
 - **Button A (short press — depends on active mode)**:
   - In **YTM Vis (`VISUALIZER`)**: cycles active Google Nest speakers (`PLAYING` / `BUFFERING` / `PAUSED`) with a 3.0 s static speaker OSD.
   - In **Visualizer Only (`VISUALIZER_ONLY`)**: cycles visual styles (**`BARS` → `MIRROR` → `DOTS` → `WAVE`**) with a live style preview OSD.
-  - In **8-Bit Art (`PIXEL_ART`)**: cycles through all 9 animated arcade scenes and `AUTO` (showing an animated chasing-arrows `AUTO` OSD or `ART` scene OSD).
+  - In **8-Bit Art (`PIXEL_ART`)**: cycles through all 9 animated scenes and `AUTO` of the currently active art pack (showing an animated chasing-arrows `AUTO` OSD or `ART` scene OSD). Switching between the 4 art packs is done in the web UI.
 - **Button A (long press ~0.85 s)**: cycles panel brightness (**`100%` → `65%` → `35%` → `15%`**) with a brightness bar OSD and syncs to the backend.
 - **Button B (short press)**: cycles modes (**`YTM Vis` → `Visualizer Only` → `8-Bit Art`**) with animated icon OSDs (`YTM VIS` badge, spinning turntable `VISUAL`, mini Tetris `8-BIT`, or two-phase `YTM VIS` → sleeping-note `IDLE` if no Cast speakers are active).
 - **Button B (long press ~0.85 s)**: cycles color theme (**`Rainbow` → `Neon` → `Cyberpunk` → `Fire` → `Ocean` → `YTM Red`**) with a color-swatch OSD and syncs to the backend.
@@ -65,7 +65,10 @@ The enclosure (`enclosure/`) does **not** reach the Interstate 75 W's onboard A/
 4. [`audio_fft.py`](audio_fft.py) — `GP26` (`ADC0`) sampling, adaptive ~1.25 V DC bias subtraction, Hann-windowed 16-band log FFT + attack/decay & peak hold
 5. [`sync_client.py`](sync_client.py) — Non-blocking `select.select` persistent HTTP/1.1 keep-alive client for `/api/device/now-playing`, `/api/device/settings`, `/api/device/button/{action}`, and `/api/devices/register`
 6. [`display.py`](display.py) — `Interstate75` (`32×32`) PicoGraphics renderer for `VISUALIZER`, `VISUALIZER_ONLY` (`BARS`/`MIRROR`/`DOTS`/`WAVE` + row-31 breathing floor glow), `PIXEL_ART`, `SETUP`, Wi-Fi radar, and all OSDs
-7. [`pixel_art.py`](pixel_art.py) — All 9 animated 32×32 8-bit game art scenes (`MARIO`, `ZELDA_CAVE`, `DONKEY_KONG`, `GALAGA`, `SPACE_INVADERS`, `TETRIS`, `PACMAN`, `DUCK_HUNT`, `BREAKOUT`)
+7. [`pixel_art.py`](pixel_art.py) — 4-pack 8-bit art dispatcher (built-in 9 `CLASSIC` scenes + RAM-safe lazy load/unload for `BROFORCE`, `SCIFI`, and `SYNTHWAVE`)
+8. [`art_broforce.py`](art_broforce.py) — Broforce 8-bit art pack (`RAMBRO`, `CHOPPER`, `RED_BARREL`, `FREEDOM_EAGLE`, `BROMINATOR`, `BRODATOR`, `THE_BRODE`, `CHECKPOINT`, `HELLFIRE`)
+9. [`art_scifi.py`](art_scifi.py) — 8-Bit Sci-Fi & Movies pack (`LIGHTSABER`, `DELOREAN`, `GHOSTBUSTERS`, `MATRIX_RAIN`, `TRON_CYCLES`, `ET_MOON`, `TREX_STORM`, `JAWS_WAVE`, `STRANGER_WALL`)
+10. [`art_synthwave.py`](art_synthwave.py) — 80s Neon / Synthwave pack (`OUTRUN_SUN`, `CASSETTE`, `BOOMBOX`, `NEON_PALMS`, `VINYL_SPIN`, `ARCADE_CAB`, `LASER_PYRAMID`, `CYBER_ROAD`, `VAPOR_SUN`)
 
 ## Flashing & Deploying to Interstate 75 W (RP2350)
 
@@ -75,14 +78,14 @@ Download the latest **Pimoroni Interstate 75 W (RP2350)** MicroPython `.uf2`, ho
 ### 2. Upload Firmware Files via Thonny *(Recommended GUI)*
 1. Install and open **Thonny** (`https://thonny.org`), and enable **View → Files**.
 2. Set the bottom-right interpreter to **MicroPython (Raspberry Pi Pico)** + the board's USB serial port, then click **Stop/Restart (`Ctrl+F2`)** to get a `>>>` prompt.
-3. In the local file pane, open `firmware/`, select the **7 runtime `.py` files** (`main.py`, `buttons.py`, `wifi_provision.py`, `audio_fft.py`, `sync_client.py`, `display.py`, `pixel_art.py`), right-click → **Upload to /**. *(Your existing `/config.json` stays untouched.)*
+3. In the local file pane, open `firmware/`, select the **10 runtime `.py` files** (`main.py`, `buttons.py`, `wifi_provision.py`, `audio_fft.py`, `sync_client.py`, `display.py`, `pixel_art.py`, `art_broforce.py`, `art_scifi.py`, `art_synthwave.py`), right-click → **Upload to /**. *(Your existing `/config.json` stays untouched.)*
 4. Press **`Ctrl+D`** in the Shell pane (or power-cycle) to boot into the updated firmware and view live logs.
 
 ### Alternative: Upload via `mpremote` CLI
 
 ```bash
 pip install mpremote
-mpremote fs cp firmware/main.py firmware/buttons.py firmware/wifi_provision.py firmware/audio_fft.py firmware/sync_client.py firmware/display.py firmware/pixel_art.py :
+mpremote fs cp firmware/main.py firmware/buttons.py firmware/wifi_provision.py firmware/audio_fft.py firmware/sync_client.py firmware/display.py firmware/pixel_art.py firmware/art_broforce.py firmware/art_scifi.py firmware/art_synthwave.py :
 mpremote reset
 ```
 

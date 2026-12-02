@@ -9,6 +9,7 @@ from ytm_visualizer.artwork import (
 from ytm_visualizer.cast_monitor import build_now_playing
 from ytm_visualizer.mock_source import MockSource
 from ytm_visualizer.models import (
+    ArtPack,
     AudioMode,
     ColorPalette,
     ColorTheme,
@@ -23,9 +24,12 @@ from ytm_visualizer.models import (
     VisualizerStyle,
 )
 from ytm_visualizer.pixel_art import (
+    ART_PACK_CATALOG,
     PIXEL_ART_CATALOG,
     PIXEL_ART_CYCLE,
     SCENE_DURATION_SEC,
+    SCENE_OSD_LABELS,
+    get_pack_scenes,
     resolve_scene,
 )
 from ytm_visualizer.renderer import (
@@ -570,3 +574,53 @@ def test_mode_switch_icon_overlays_and_theme_overlay():
             visualizer_style=style,
         )
         assert any(b > 0 for b in silent)
+
+
+def test_all_4_art_packs_render_animate_and_cycle_all_36_scenes():
+    renderer = MatrixRenderer()
+    idle_np = NowPlaying(active=False, player_state=PlayerState.IDLE, source=SourceMode.MOCK)
+    zeros = [0.0] * 16
+
+    assert len(ART_PACK_CATALOG) == 4
+    seen_all: set[PixelArtScene] = set()
+    for pack in ArtPack:
+        scenes = get_pack_scenes(pack)
+        assert len(scenes) == 9
+        auto_seen = {
+            resolve_scene(PixelArtScene.AUTO, i * SCENE_DURATION_SEC + 0.5, pack=pack)
+            for i in range(len(scenes))
+        }
+        assert auto_seen == set(scenes)
+
+        for scene in scenes:
+            seen_all.add(scene)
+            assert scene.value in SCENE_OSD_LABELS
+            f_a = renderer.render(
+                idle_np,
+                None,
+                zeros,
+                zeros,
+                DisplayMode.PIXEL_ART,
+                ColorTheme.RAINBOW,
+                scene,
+                None,
+                t_sec=0.4,
+                art_pack=pack,
+            )
+            f_b = renderer.render(
+                idle_np,
+                None,
+                zeros,
+                zeros,
+                DisplayMode.PIXEL_ART,
+                ColorTheme.RAINBOW,
+                scene,
+                None,
+                t_sec=2.8,
+                art_pack=pack,
+            )
+            assert len(f_a) == FRAME_BYTE_LEN
+            assert any(b > 0 for b in f_a), f"{pack.value}/{scene.value} rendered blank"
+            assert f_a != f_b, f"{pack.value}/{scene.value} did not animate"
+
+    assert len(seen_all) == 36

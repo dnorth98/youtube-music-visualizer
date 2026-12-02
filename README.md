@@ -24,6 +24,9 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
 │   ├── pyproject.toml
 │   ├── requirements.txt
 │   ├── src/ytm_visualizer/
+│   │   ├── art_pack_broforce.py  # Broforce 8-bit art pack (9 animated 32x32 scenes)
+│   │   ├── art_pack_scifi.py     # 8-Bit Sci-Fi & Movies pack (9 animated 32x32 scenes)
+│   │   ├── art_pack_synthwave.py # 80s Neon / Synthwave pack (9 animated 32x32 scenes)
 │   │   ├── artwork.py        # Bright LED color theme palettes (HSV/RGB)
 │   │   ├── cast_monitor.py   # Passive, non-destructive Google Nest Cast discovery + playback tracking
 │   │   ├── cli.py            # `scan` and `serve` CLI commands
@@ -31,7 +34,7 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
 │   │   ├── mdns.py           # Optional `_ytm-viz._tcp.local.` mDNS advertiser
 │   │   ├── mock_source.py    # Offline multi-speaker Nest + YouTube Music demo simulator
 │   │   ├── models.py         # Shared Pydantic v2 models & compact device payload schema
-│   │   ├── pixel_art.py      # Animated 32x32 8-bit arcade scenes (9 classic games + AUTO cycle)
+│   │   ├── pixel_art.py      # 4 animated 8-bit art packs (Classic Arcade, Broforce, 8-Bit Sci-Fi, 80s Neon — 36 scenes)
 │   │   ├── renderer.py       # Pure-Python 32x32 RGB888 framebuffer + 3x5 font + animated icon OSDs
 │   │   └── server.py         # FastAPI REST endpoints + `/api/device/*` + 25 FPS WS emulator stream
 │   └── tests/                # Backend unit & API integration tests
@@ -58,7 +61,10 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
     ├── audio_fft.py          # `GP26` (`ADC0`) sampling, DC bias removal, 16-band log FFT + peak hold
     ├── sync_client.py        # Non-blocking keep-alive HTTP/1.1 client for `/api/device/*` & `/api/devices/register`
     ├── display.py            # Native 32x32 PicoGraphics renderer matching all backend modes, styles & OSDs
-    ├── pixel_art.py          # All 9 animated 32x32 8-bit game art scenes on RP2350
+    ├── pixel_art.py          # 4-pack 8-bit art dispatcher (Classic Arcade + lazy load/unload for extra packs)
+    ├── art_broforce.py       # Broforce 8-bit art pack (9 animated scenes, loaded lazily)
+    ├── art_scifi.py          # 8-Bit Sci-Fi & Movies pack (9 animated scenes, loaded lazily)
+    ├── art_synthwave.py      # 80s Neon / Synthwave pack (9 animated scenes, loaded lazily)
     └── tests/                # Host-side MicroPython portability & firmware tests
 ```
 
@@ -67,7 +73,11 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
 - **3 Display Modes** (selectable in the web UI or cycled via **Button B**):
   1. **`YTM Vis` (`VISUALIZER`)**: Pure-black `#000000` background with crisp static flip-card (or scrolling) Track Title + Artist, centered pulsing `||` pause icon, 1 px bottom progress bar, and 16-band audio spectrum bars. Selecting `YTM Vis` when the pinned speaker is idle automatically switches to the first playing speaker—or plays a two-phase `YTM VIS` → sleeping-note `IDLE` OSD before returning to 8-bit art.
   2. **`Visualizer` (`VISUALIZER_ONLY`)**: Standalone audio-reactive visualizer for a turntable or ambient listening with **no Google Cast track info** and a subtle dim row-31 breathing floor glow when silent. Includes **4 styles**: **`Bars`**, **`Mirror`**, **`Dots`**, and **`Wave`**.
-  3. **`8-Bit Art` (`PIXEL_ART`)**: 9 animated 32×32 arcade scenes (`Mario`, `Zelda Cave`, `Donkey Kong`, `Galaga`, `Space Invaders`, `Tetris`, `Pac-Man`, `Duck Hunt`, `Breakout`) with `AUTO` cycling (and an animated chasing-arrows `AUTO` OSD). Shown automatically whenever a pinned Nest speaker stops or goes idle.
+  3. **`8-Bit Art` (`PIXEL_ART`)**: **4 switchable art packs** (app-selectable) totaling **36 animated 32×32 scenes**, each with 9 scenes + `AUTO` cycling (and an animated chasing-arrows `AUTO` OSD). Shown automatically whenever a pinned Nest speaker stops or goes idle:
+     - **Classic**: `Mario`, `Zelda Cave`, `Donkey Kong`, `Galaga`, `Space Invaders`, `Tetris`, `Pac-Man`, `Duck Hunt`, `Breakout`
+     - **Broforce**: `Rambro`, `Chopper`, `Red Barrel`, `Freedom Eagle`, `Brominator`, `Brodator`, `The Brode`, `Checkpoint`, `Hellfire`
+     - **8-Bit Sci-Fi**: `Lightsaber`, `DeLorean`, `Ghostbusters`, `Matrix Rain`, `TRON Cycles`, `E.T. Moon`, `T-Rex Storm`, `Jaws Wave`, `Stranger Wall`
+     - **80s Neon**: `Outrun Sun`, `Cassette`, `Boombox`, `Neon Palms`, `Vinyl Spin`, `Arcade Cab`, `Laser Pyramid`, `Cyber Road`, `Vapor Sun`
 - **Mode-Switch & Status Icon OSDs**:
   - Mode transitions flash synced 2.5 s icon overlays: red YouTube Music logo (`YTM VIS`), spinning wooden vinyl turntable (`VISUAL`), and mini falling-block Tetris (`8-BIT`).
   - Boot Wi-Fi connecting screen (`WIFI` / `1/3`) animates a 3-arc radar icon.
@@ -75,13 +85,13 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
   - **Button A (short press)**:
     - In `YTM Vis`: cycles active Nest speakers (`3.0 s` speaker OSD).
     - In `Visualizer Only`: cycles style (**`Bars` → `Mirror` → `Dots` → `Wave`**) with a live style preview OSD.
-    - In `8-Bit Art`: cycles the 9 pixel-art scenes and `AUTO` cycle with an `ART` OSD.
+    - In `8-Bit Art`: cycles the 9 pixel-art scenes and `AUTO` cycle of the active art pack with an `ART` OSD *(switching between the 4 art packs is done in the web UI)*.
   - **Button B (short press)**: cycles **`YTM Vis` → `Visualizer Only` → `8-Bit Art`**.
   - **Button A (long press ~0.85 s)**: cycles panel brightness (**`100%` → `65%` → `35%` → `15%`**).
   - **Button B (long press ~0.85 s)**: cycles color themes (**`Rainbow` → `Neon` → `Cyberpunk` → `Fire` → `Ocean` → `YTM Red`**) with a swatch OSD.
   - **Button A + B (hold ~3 s)**: launches the **Matrix Studio** Soft-AP Wi-Fi setup portal (`YTM-Matrix-XXXX` at `192.168.4.1`).
 - **Mobile-First PWA Web UI & Emulator**:
-  - Installable as a phone home-screen app, with collapsible 32×32 LED matrix preview, active Nest speaker picker, passive **Rescan** (reads receiver status without ever launching Cast apps or disturbing TVs/displays), 3×3 live 8-Bit Art gallery, and MAX9814 mic sensitivity slider.
+  - Installable as a phone home-screen app, with collapsible 32×32 LED matrix preview, active Nest speaker picker, passive **Rescan** (reads receiver status without ever launching Cast apps or disturbing TVs/displays), 4-pack **8-Bit Art** selector + 3×3 live preview gallery, and MAX9814 mic sensitivity slider.
 
 ## 3D-Printed Enclosure & Assembly
 
@@ -143,7 +153,8 @@ Optional environment variable overrides (`YTM_VIZ_*`):
 - `YTM_VIZ_SOURCE` (`CAST` | `MOCK`)
 - `YTM_VIZ_DISPLAY_MODE` (`VISUALIZER` | `VISUALIZER_ONLY` | `PIXEL_ART`)
 - `YTM_VIZ_COLOR_THEME` (`RAINBOW` | `NEON` | `CYBERPUNK` | `FIRE` | `OCEAN` | `YTM_RED`)
-- `YTM_VIZ_PIXEL_ART_SCENE` (`AUTO` | `MARIO` | `ZELDA_CAVE` | `DONKEY_KONG` | `GALAGA` | `SPACE_INVADERS` | `TETRIS` | `PACMAN` | `DUCK_HUNT` | `BREAKOUT`)
+- `YTM_VIZ_ART_PACK` (`CLASSIC` | `BROFORCE` | `SCIFI` | `SYNTHWAVE`)
+- `YTM_VIZ_PIXEL_ART_SCENE` (`AUTO` or any scene ID from the 4 art packs, e.g. `MARIO`, `RAMBRO`, `LIGHTSABER`, `OUTRUN_SUN`, ...)
 - `YTM_VIZ_TEXT_STYLE` (`STATIC` | `SCROLL`)
 - `YTM_VIZ_VISUALIZER_STYLE` *(configured via UI / Button A / `config.json`)*
 - `YTM_VIZ_BRIGHTNESS` (`0.1`..`1.0`)
@@ -262,7 +273,7 @@ The panel runs Pimoroni MicroPython on the Interstate 75 W (RP2350). You can upl
 
 ### 3. Upload Firmware Files
 1. In the top-left (**This computer**) pane, open this repo's **`firmware/`** folder.
-2. Select all **7 runtime `.py` files** (do **not** upload `tests/` or `README.md`):
+2. Select all **10 runtime `.py` files** (do **not** upload `tests/` or `README.md`):
    - `main.py`
    - `buttons.py`
    - `wifi_provision.py`
@@ -270,6 +281,9 @@ The panel runs Pimoroni MicroPython on the Interstate 75 W (RP2350). You can upl
    - `sync_client.py`
    - `display.py`
    - `pixel_art.py`
+   - `art_broforce.py`
+   - `art_scifi.py`
+   - `art_synthwave.py`
 3. Right-click the selection and choose **Upload to /** (confirm overwrite if prompted). Your saved **`/config.json`** on the board is left untouched.
 4. Click inside the **Shell** pane and press **`Ctrl+D`** (or power-cycle the panel) to boot into the updated firmware and watch live startup/Wi-Fi logs in real time.
 
@@ -364,7 +378,7 @@ pytest -v backend/tests firmware/tests
 
 ## Roadmap
 
-- **Completed — Backend & Mobile-First Emulator (`backend/`, `emulator/`)**: Passive Google Nest Cast capture (`pychromecast`), 32×32 RGB888 renderer, 3 display modes (`YTM Vis`, `Visualizer Only` with `Bars`/`Mirror`/`Dots`/`Wave`, `8-Bit Art` with 9 animated scenes), 6 color themes, FastAPI REST + compact `/api/device/*` API, 25 FPS WebSocket stream, persistent `config.json`, and PWA web UI.
+- **Completed — Backend & Mobile-First Emulator (`backend/`, `emulator/`)**: Passive Google Nest Cast capture (`pychromecast`), 32×32 RGB888 renderer, 3 display modes (`YTM Vis`, `Visualizer Only` with `Bars`/`Mirror`/`Dots`/`Wave`, `8-Bit Art` with 4 switchable packs & 36 animated scenes), 6 color themes, FastAPI REST + compact `/api/device/*` API, 25 FPS WebSocket stream, persistent `config.json`, and PWA web UI.
 - **Completed — Interstate 75 W RP2350 Firmware (`firmware/`)**: MAX9814 `GP26` ADC + 16-band log FFT, native PicoGraphics HUB75 renderer with synced icon OSDs, Matrix Studio Soft-AP captive Wi-Fi setup portal, keep-alive polling, and hardware Button A/B gestures (`GP27`/`GP19`).
 - **Completed — Glue-Free 3D-Printed Enclosure (`enclosure/`)**: Parametric OpenSCAD design, support-free STLs, Bambu Studio `.3mf` projects, and [illustrated assembly guide](enclosure/ASSEMBLY.md).
 - **Completed — Synology NAS Container Deployment (`Dockerfile`, `docker-compose.yml`, `.github/workflows/docker.yml`)**: Automated multi-arch GHCR builds and DSM 7 Container Manager setup.

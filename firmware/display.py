@@ -24,18 +24,7 @@ VISUALIZER_STYLE_ORDER = (
     "WAVE",
 )
 
-PIXEL_ART_SCENE_LABELS = {
-    "AUTO": "AUTO",
-    "MARIO": "MARIO",
-    "ZELDA_CAVE": "ZELDA",
-    "DONKEY_KONG": "DK",
-    "GALAGA": "GALAGA",
-    "SPACE_INVADERS": "INVADERS",
-    "TETRIS": "TETRIS",
-    "PACMAN": "PACMAN",
-    "DUCK_HUNT": "DUCK",
-    "BREAKOUT": "BREAKOUT",
-}
+PIXEL_ART_SCENE_LABELS = pixel_art.SCENE_OSD_LABELS
 
 COLOR_THEME_ORDER = (
     "RAINBOW",
@@ -207,22 +196,19 @@ def next_visualizer_style(current):
     return VISUALIZER_STYLE_ORDER[next_idx], next_idx
 
 
-def next_pixel_art_scene(current, t_sec=0.0):
-    """Return `(next_scene, next_index)` cycling MARIO -> ... -> BREAKOUT -> AUTO."""
-    scenes = pixel_art.PIXEL_ART_CYCLE
+def next_pixel_art_scene(current, t_sec=0.0, pack="CLASSIC"):
+    """Return `(next_scene, next_index)` cycling the active pack's 9 scenes -> AUTO."""
+    scenes = pixel_art.get_pack_scenes(pack)
     name = (current or "AUTO").strip().upper()
-    if name == "AUTO":
-        displayed = pixel_art.resolve_scene("AUTO", t_sec)
+    if name == "AUTO" or name not in scenes:
+        displayed = pixel_art.resolve_scene(name, t_sec, pack=pack)
         try:
             idx = scenes.index(displayed)
         except ValueError:
             idx = 0
         next_scene = scenes[(idx + 1) % len(scenes)]
         return next_scene, scenes.index(next_scene) + 1
-    try:
-        idx = scenes.index(name)
-    except ValueError:
-        return "MARIO", 1
+    idx = scenes.index(name)
     if idx + 1 >= len(scenes):
         return "AUTO", 0
     next_scene = scenes[idx + 1]
@@ -858,7 +844,7 @@ class MatrixDisplay:
             dot_col = purple if i == active_dot else (44, 52, 72)
             c.fill_rect(start_x + i * step, 2, dot_w, 2, dot_col)
 
-        label = PIXEL_ART_SCENE_LABELS.get(raw, raw[:8])
+        label = pixel_art.SCENE_OSD_LABELS.get(raw, raw[:8])
         c.draw_centered_text("ART", 7, cyan)
         c.draw_centered_text(label, 16, (255, 255, 255))
         self._draw_countdown_bar(osd.get("remaining_sec", 1.8), osd.get("duration_sec", 1.8), purple)
@@ -1309,7 +1295,8 @@ class MatrixDisplay:
                 self._render_visualizer_only_mode(state, bands, peak_vals, color_theme, t_sec)
             elif mode == "PIXEL_ART" or not active:
                 scene = state.get("pixel_art_scene") or "AUTO"
-                pixel_art.render_pixel_art(self.canvas, scene, t_sec)
+                art_pack = state.get("art_pack") or "CLASSIC"
+                pixel_art.render_pixel_art(self.canvas, scene, t_sec, pack=art_pack)
             else:
                 text_style = (state.get("text_style") or "STATIC").upper()
                 self._render_visualizer_mode(

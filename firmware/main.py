@@ -274,7 +274,11 @@ class MatrixApp:
             mode = (self.state.display_mode or "VISUALIZER").upper()
             if mode == "PIXEL_ART":
                 t_sec = ticks_diff(now_ms, self._boot_ms) / 1000.0
-                next_scene, next_idx = next_pixel_art_scene(self.state.pixel_art_scene, t_sec)
+                next_scene, next_idx = next_pixel_art_scene(
+                    self.state.pixel_art_scene,
+                    t_sec,
+                    pack=self.state.art_pack,
+                )
                 self.state.pixel_art_scene = next_scene
                 self.state.mark_local_override("pixel_art_scene", 6000, now_ms)
                 self._pending_settings["pixel_art_scene"] = next_scene

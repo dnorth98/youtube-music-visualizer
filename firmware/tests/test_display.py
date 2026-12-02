@@ -364,3 +364,92 @@ def test_speaker_brightness_theme_mode_setup_and_wifi_screens():
         )
         assert len(msg_buf) == FRAME_BYTE_LEN
         assert any(b > 0 for b in msg_buf[6 * 32 * 3 : 25 * 32 * 3])
+
+
+def test_all_4_art_packs_36_scenes_and_lazy_module_unloading():
+    import sys
+    import pixel_art
+
+    disp = MatrixDisplay()
+    expected_packs = ("CLASSIC", "BROFORCE", "SCIFI", "SYNTHWAVE")
+    assert tuple(pixel_art.PACK_SCENES.keys()) == expected_packs
+
+    seen_ids = set()
+    for pack_name in expected_packs:
+        scenes = pixel_art.get_pack_scenes(pack_name)
+        assert len(scenes) == 9
+        for sid in scenes:
+            assert sid not in seen_ids
+            seen_ids.add(sid)
+            assert sid in pixel_art.SCENE_OSD_LABELS
+            assert len(pixel_art.SCENE_OSD_LABELS[sid]) <= 8
+
+            st = {
+                "active": False,
+                "display_mode": "PIXEL_ART",
+                "art_pack": pack_name,
+                "pixel_art_scene": sid,
+                "brightness": 1.0,
+            }
+            f1 = bytes(disp.render_frame(st, [0.0] * 16, t_sec=0.5))
+            f2 = bytes(disp.render_frame(st, [0.0] * 16, t_sec=1.15))
+            f3 = bytes(disp.render_frame(st, [0.0] * 16, t_sec=2.0))
+            f4 = bytes(disp.render_frame(st, [0.0] * 16, t_sec=3.5))
+            assert len(f1) == FRAME_BYTE_LEN
+            assert any(b > 0 for b in f1), f"{pack_name}/{sid} produced blank frame"
+            assert len({f1, f2, f3, f4}) >= 2, f"{pack_name}/{sid} did not animate"
+
+    assert len(seen_ids) == 36
+
+    # Lazy pack loading & sys.modules cleanup on pack switches
+    disp.render_frame(
+        {"active": False, "display_mode": "PIXEL_ART", "art_pack": "CLASSIC", "pixel_art_scene": "MARIO", "brightness": 1.0},
+        [0.0] * 16,
+        t_sec=1.0,
+    )
+    assert "art_broforce" not in sys.modules
+    assert "art_scifi" not in sys.modules
+    assert "art_synthwave" not in sys.modules
+
+    disp.render_frame(
+        {"active": False, "display_mode": "PIXEL_ART", "art_pack": "BROFORCE", "pixel_art_scene": "AUTO", "brightness": 1.0},
+        [0.0] * 16,
+        t_sec=1.0,
+    )
+    assert "art_broforce" in sys.modules
+    assert "art_scifi" not in sys.modules
+    assert "art_synthwave" not in sys.modules
+
+    disp.render_frame(
+        {"active": False, "display_mode": "PIXEL_ART", "art_pack": "SCIFI", "pixel_art_scene": "AUTO", "brightness": 1.0},
+        [0.0] * 16,
+        t_sec=1.0,
+    )
+    assert "art_broforce" not in sys.modules
+    assert "art_scifi" in sys.modules
+    assert "art_synthwave" not in sys.modules
+
+    disp.render_frame(
+        {"active": False, "display_mode": "PIXEL_ART", "art_pack": "CLASSIC", "pixel_art_scene": "AUTO", "brightness": 1.0},
+        [0.0] * 16,
+        t_sec=1.0,
+    )
+    assert "art_broforce" not in sys.modules
+    assert "art_scifi" not in sys.modules
+    assert "art_synthwave" not in sys.modules
+
+    # Pack-scoped cycling and OSD labels for new pack scenes
+    assert next_pixel_art_scene("HELLFIRE", pack="BROFORCE") == ("AUTO", 0)
+    assert next_pixel_art_scene("AUTO", t_sec=0.0, pack="SCIFI") == ("DELOREAN", 2)
+    assert next_pixel_art_scene("MARIO", t_sec=0.0, pack="SYNTHWAVE") == ("CASSETTE", 2)
+
+    for sid in ("BROMINATOR", "STRANGER_WALL", "OUTRUN_SUN"):
+        osd_buf = bytes(
+            disp.render_frame(
+                {"active": False, "display_mode": "PIXEL_ART", "brightness": 1.0},
+                [0.0] * 16,
+                t_sec=0.2,
+                local_osd={"kind": "art", "mode": sid, "index": 1, "total": 10, "remaining_sec": 1.2, "duration_sec": 1.8},
+            )
+        )
+        assert any(b > 0 for b in osd_buf[16 * 32 * 3 : 21 * 32 * 3])

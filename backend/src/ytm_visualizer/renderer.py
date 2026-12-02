@@ -33,6 +33,7 @@ def hsv_to_rgb(h: float, s: float, v: float) -> tuple[int, int, int]:
         r, g, b = v, p, q
     return (_clamp8(r * 255.0), _clamp8(g * 255.0), _clamp8(b * 255.0))
 from .models import (
+    ArtPack,
     ColorPalette,
     ColorTheme,
     DisplayMode,
@@ -45,7 +46,7 @@ from .models import (
 )
 
 NO_MUSIC_INTRO_SEC = 1.6
-from .pixel_art import render_pixel_art
+from .pixel_art import SCENE_OSD_LABELS, render_pixel_art
 
 MATRIX_WIDTH = 32
 MATRIX_HEIGHT = 32
@@ -713,19 +714,7 @@ class MatrixRenderer:
                 dot_col = purple if i == active_dot else (44, 52, 72)
                 c.fill_rect(start_x + i * step, 2, dot_w, 2, dot_col)
 
-            scene_labels = {
-                "AUTO": "AUTO",
-                "MARIO": "MARIO",
-                "ZELDA_CAVE": "ZELDA",
-                "DONKEY_KONG": "DK",
-                "GALAGA": "GALAGA",
-                "SPACE_INVADERS": "INVADERS",
-                "TETRIS": "TETRIS",
-                "PACMAN": "PACMAN",
-                "DUCK_HUNT": "DUCK",
-                "BREAKOUT": "BREAKOUT",
-            }
-            label = scene_labels.get(raw, raw[:8])
+            label = SCENE_OSD_LABELS.get(raw, raw[:8])
             c.draw_centered_text("ART", 7, cyan)
             c.draw_centered_text(label, 16, (255, 255, 255))
             self._draw_countdown_bar(overlay.remaining_sec, overlay.duration_sec, purple)
@@ -1161,6 +1150,7 @@ class MatrixRenderer:
         brightness: float = 0.95,
         text_style: TextStyle = TextStyle.STATIC,
         visualizer_style: VisualizerStyle = VisualizerStyle.BARS,
+        art_pack: ArtPack = ArtPack.CLASSIC,
     ) -> bytes:
         """Render the current state into a 32x32 RGB888 byte buffer (3072 bytes)."""
         self.canvas.clear()
@@ -1179,7 +1169,7 @@ class MatrixRenderer:
                 visualizer_style=visualizer_style,
             )
         elif mode == DisplayMode.PIXEL_ART or not now_playing.active:
-            render_pixel_art(self.canvas, pixel_art_scene, t_sec)
+            render_pixel_art(self.canvas, pixel_art_scene, t_sec, pack=art_pack)
         else:
             self._render_visualizer_mode(
                 now_playing, artwork, bands, peak_vals, color_theme, text_style, t_sec
