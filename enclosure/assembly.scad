@@ -32,12 +32,12 @@ module hardware_mockup() {
             linear_extrude(height = panel_d)
                 square([panel_w, panel_h], center = true);
 
-    // 2. 7+1 M3 brass inserts on rear of panel (true non-square layout)
+    // 2. 7+1 M3 brass inserts on rear of panel (for hardware mockup reference)
     color([0.85, 0.68, 0.22]) {
-        for (pos = panel_standoff_positions)
+        for (pos = panel_clamp_positions)
             translate([pos[0], pos[1], z_panel_back - 3.0])
                 cylinder(d = 5.5, h = 3.2, $fn = 20);
-        translate([-insert_pitch_x, insert_pitch_y, z_panel_back - 3.0])
+        translate([-84.5, 87.2, z_panel_back - 3.0])
             cylinder(d = 5.5, h = 3.2, $fn = 20);
     }
 

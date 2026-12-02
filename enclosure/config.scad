@@ -57,19 +57,19 @@ frame_open_w    = 199.8;    // Already-printed shell bezel opening
 frame_open_r    = 5.3;
 frame_seat_w    = 203.4;    // Already-printed shell 45-deg undercut width
 frame_seat_r    = 7.1;
-frame_clear     = 0.2;      // Per-side clearance frame <-> shell
-frame_band_w    = frame_open_w - 2 * frame_clear;  // 199.4
-frame_band_r    = frame_open_r - frame_clear;
-frame_body_back_w = 199.0;  // Z = 2.0 .. 3.8 body width (clears 199.8 mm opening)
-frame_body_back_r = 4.9;
-frame_snap_peak_w = 201.4;  // +-100.70 mm ridge peak at Z = 3.4 (0.8 mm catch/side)
-frame_snap_len    = 24.0;   // Length of each midpoint snap ridge
+frame_clear     = 0.10;     // Tight 0.10 mm/side clearance frame <-> shell (zero rattle)
+frame_band_w    = frame_open_w - 2 * frame_clear;  // 199.6
+frame_band_r    = frame_open_r - frame_clear;      // 5.2
+frame_body_back_w = 199.5;  // Z = 2.0 .. 3.8 body width (clears 199.8 mm opening)
+frame_body_back_r = 5.15;
+frame_snap_peak_w = 202.8;  // +-101.40 mm ridge peak at Z = 3.80 (1.50 mm catch/side in 203.4 mm V-groove!)
+frame_snap_len    = 80.0;   // Crest length of each snap ridge (+15 mm taper each end = 110 mm)
 frame_flange_w  = frame_seat_w - 2 * frame_clear;  // Legacy alias
 frame_flange_r  = frame_seat_r - frame_clear;
 frame_chamfer_t = (frame_seat_w - frame_open_w) / 2; // 1.8 mm (45 deg)
-frame_rim_in_w  = rabbet_w;                         // 196.4 (diffuser/grid locate inside)
+frame_rim_in_w  = 196.0;    // 0.20 mm/side interlock around 195.6 mm grid -> blocks inward unclipping!
 frame_rim_out_w = 198.6;
-frame_rim_end   = 5.2;                              // Rear locating rim end Z
+frame_rim_end   = 5.6;      // Rear locating rim end Z (captures diffuser + pixel grid flange)
 
 // --- Z-Stack Depths (Front Z = 0 -> Back +Z) ---
 z_frame_back      = front_lip_t + frame_chamfer_t;    // 3.8 mm
@@ -111,35 +111,33 @@ corner_boss_d      = 10.0;  // >= 2.9 mm wall around the insert
 m3_clear_d      = 3.4;      // M3 clearance shaft
 m3_cbore_d      = 7.2;      // Fits M3 SHCS head + hex driver
 
-// 7 active M3 brass-insert standoffs (ruler-calibrated on user's P6 192x192 panel):
-//   - Top/bottom rows: Y = +-87.2 mm, corners X = +-84.5 mm, centers X = 0
-//   - Mid-left/mid-right: X = +-88.5 mm, Y = 0
-//   - Rear top-left [-84.5, +87.2] omitted for Interstate 75 W clearance
-// Each standoff has a 6.4 x 4.2 mm (or 4.2 x 6.4 mm) slotted bore (+-1.7 mm along-slot, +-0.6 mm cross-slot play).
-insert_pitch_x  = 84.5;
-insert_pitch_y  = 87.2;
-insert_mid_x    = 88.5;
-panel_standoff_specs = [
-    [  insert_pitch_x,  insert_pitch_y, 6.4, 4.2 ],  // TR
-    [  0.0,             insert_pitch_y, 4.2, 6.4 ],  // TC
-    [ -insert_mid_x,    0.0,            6.4, 4.2 ],  // ML
-    [  insert_mid_x,    0.0,            6.4, 4.2 ],  // MR
-    [ -insert_pitch_x, -insert_pitch_y, 6.4, 4.2 ],  // BL
-    [  0.0,            -insert_pitch_y, 4.2, 6.4 ],  // BC
-    [  insert_pitch_x, -insert_pitch_y, 6.4, 4.2 ]   // BR
+// 7 solid full-depth flat clamp stays pressing onto the LED panel perimeter frame
+// (replaces precision brass-insert screw tunnels -> zero hole alignment required):
+//   - Top/bottom/mid pads sit squarely on the 192x192 panel's flat black plastic rim
+//   - Top-left corner omitted for Interstate 75 W clearance
+//   - Panel is retained horizontally by the shell's 192.6 mm pocket and clamped forward by these 7 stays
+panel_clamp_size = 12.0;
+panel_clamp_r    = 3.0;
+panel_clamp_positions = [
+    [  84.0,  86.0 ],  // TR
+    [   0.0,  87.0 ],  // TC
+    [ -88.0,   0.0 ],  // ML
+    [  88.0,   0.0 ],  // MR
+    [ -84.0, -86.0 ],  // BL
+    [   0.0, -87.0 ],  // BC
+    [  84.0, -86.0 ]   // BR
 ];
-panel_standoff_positions = [ for (s = panel_standoff_specs) [s[0], s[1]] ];
-standoff_od     = 10.4;
-standoff_cbore_depth = 19.5; // From z_cover_out inward; leaves ~7 mm screw shaft for M3x12
+panel_standoff_positions = panel_clamp_positions; // Legacy alias for assembly.scad
+standoff_od     = panel_clamp_size;
 
 // --- Rear Electronics Alignment (Interstate 75 W at rear top-left = -X, +Y) ---
-// Seen from the BACK, +X is to the right, so "N mm from the rear-left edge"
-// means x = -96 + N.
-// User measurement: UGREEN 90-deg USB-C port center is 65 mm from rear-left, 68 mm from top
-usbc_x          = -(panel_w / 2) + 65.0; // -31.0 mm
-usbc_y          = (panel_h / 2) - 68.0; // +28.0 mm
-usbc_cutout_w   = 16.5;                 // Recessed plug pocket for bulky USB-C cable overmolds
-usbc_cutout_h   = 24.0;
+// Calibrated from test jig photos (UGREEN 90-deg port sits flush with rear cover):
+usbc_x          = -33.15;
+usbc_y          =  29.20;
+usbc_port_w     =  8.2;                 // Snug oval around 5.7 mm UGREEN silver barrel
+usbc_port_h     = 14.2;                 // Snug oval around 11.2 mm UGREEN silver barrel
+usbc_cutout_w   = usbc_port_w;          // Legacy alias
+usbc_cutout_h   = usbc_port_h;
 cable_channel_w = 12.5;
 cable_channel_d = 2.2;
 heel_notch_w    = 14.0;
@@ -148,14 +146,14 @@ heel_notch_w    = 14.0;
 // A & B sit ~12 mm from panel top, ~22.3 mm and ~27.5 mm from rear-left
 btn_a_pos       = [-73.7, 84.0];
 btn_b_pos       = [-68.5, 84.0];
-// RST & BOOT sit ~72.5 mm from panel top, ~22.3 mm and ~27.5 mm from rear-left
-rst_pos         = [-73.7, 23.5];
-boot_pos        = [-68.5, 23.5];
+// RST & BOOT pinholes calibrated from toothpick test-jig photos (+1.0 mm right -> dead center):
+rst_pos         = [-70.8, 25.5];
+boot_pos        = [-66.0, 25.5];
 pinhole_d       = 2.4;
 
 // --- Side A/B Buttons (6x6x5 mm 2-pin tactile switches behind the right wall) ---
 // The onboard Interstate 75 W A/B switches are NOT used. Two external tactile
-// switches are wired to spare header pins (A1/GP27 and A2/GP28 -> GND) and read
+// switches are wired to spare header pins (A1/GP27 and INT/GP19 -> ⊖ GND) and read
 // by firmware with internal pull-ups. Each sits in a cradle molded into the
 // shell's inner right wall, actuator facing the wall; a printed cap slides
 // through the wall and presses it.

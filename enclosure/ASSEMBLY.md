@@ -23,7 +23,8 @@ Or slice the individual pre-oriented STLs from [`stl/`](stl/) (**100% support-fr
 | **2** | [`stl/02_accent_ring.stl`](stl/02_accent_ring.stl) | 🟧 Matte Burnt Orange / Terracotta PLA | `0.16–0.20 mm`, 3 walls | Front-loading snap-in accent frame (`201.4 × 201.4 × 5.2 mm`), clicks into the shell from the front |
 | **3** | [`stl/03_pixel_grid.stl`](stl/03_pixel_grid.stl) | ⬛ Matte Black PLA | `0.20 mm`, `0.4 mm` nozzle, **Arachne** walls | `0.84 mm` baffles print cleanly as 2 perimeters |
 | **4** | [`stl/04_diffuser_0.6mm.stl`](stl/04_diffuser_0.6mm.stl) *(also [`0.4mm`](stl/04_diffuser_0.4mm.stl) / [`0.8mm`](stl/04_diffuser_0.8mm.stl))* | ⬜ Matte White PLA (or Natural PETG) | `0.12–0.15 mm` layers, **100% rectilinear infill** | `0.6 mm` is the sweet spot; `0.4 mm` = brighter/crisper, `0.8 mm` = softer glow |
-| **5** | [`stl/05_rear_cover.stl`](stl/05_rear_cover.stl) | ⬜ Matte Warm Grey / Off-White PLA | `0.20 mm`, 3 walls, 20% gyroid | Print outer rear face down; includes 7 slotted M3 standoffs, `16.5 × 24.0 mm` USB-C pocket, and debossed **`R`** / **`B`** labels |
+| **5** | [`stl/05_rear_cover.stl`](stl/05_rear_cover.stl) | ⬜ Matte Warm Grey / Off-White PLA | `0.20 mm`, 3 walls, 20% gyroid | Print outer rear face down; 7 solid `25.5 mm` clamp stays (no panel screws needed), centered drop-down USB-C cup, debossed **`R`** / **`B`** labels |
+| **Test** | [`stl/test_usb_jig.stl`](stl/test_usb_jig.stl) *(optional)* | ⬜ Same as rear cover | `0.20 mm`, 3 walls | ~10-min (`12 g`) top-left corner swatch to test USB-C cup & `R`/`B` fit before printing full cover |
 | **6** | [`stl/06_button_caps_kit.stl`](stl/06_button_caps_kit.stl) | ⬛ Matte Charcoal / Dark Grey PLA | `0.12–0.16 mm`, 3 walls, 100% infill | 1-piece compliant snap buttons printed flat on their side: front row = 4 × standard (`6.50 mm`), back row = 2 × snug (`6.80 mm`) |
 | **6** | [`stl/07_mic_carrier.stl`](stl/07_mic_carrier.stl) | ⬛ Matte Charcoal (or any) | `0.16–0.20 mm`, 3 walls | Slides into chin slot behind the lower-right mic grille |
 | **6** | [`stl/08_usb_support_kit.stl`](stl/08_usb_support_kit.stl) | ⬛ Matte Charcoal (or any) | `0.16–0.20 mm`, 3 walls, 25%+ infill | Includes `11.0 mm` (1 notch), `11.5 mm` (2 notches), and `12.0 mm` (3 notches) columns |
@@ -38,8 +39,7 @@ Or slice the individual pre-oriented STLs from [`stl/`](stl/) (**100% support-fr
 - **Side Switches**: **2 × `6 × 6 × 5 mm`** 2-pin tactile switches (e.g., QTEATAK) + ~`30 cm` thin hookup wire
 - **Fasteners (Zero Glue Required)**:
   - **4 × `M3 × 6 × 5`** brass heat-set inserts (6 mm long, 5 mm OD)
-  - **4 × `M3 × 8 mm`** (or `M3 × 10 mm`) socket-head cap screws *(rear cover corners)*
-  - **7 × `M3 × 12 mm`** socket-head cap screws *(7 deep rear standoffs → panel's brass inserts)*
+  - **4 × `M3 × 8 mm`** (or `M3 × 10 mm`) socket-head cap screws *(rear cover corners — the 7 inner flat stays clamp the panel forward with no brass-insert screws needed)*
 - *(Optional)* **4 × `Ø10 mm`** thin silicone bumper feet for the recessed bottom pads
 
 ---
@@ -126,25 +126,29 @@ Install the caps **before** dropping the switches into their cradles:
 | :--- | :--- | :--- |
 | **MAX9814 Mic** | QW/ST **Red** (`VDD`), **Black** (`GND`) | `QW/ST` connector *(3.3 V & GND)* |
 | **MAX9814 Mic** | `OUT` *(dedicated wire)* | **`A0`** (`GP26`) |
-| **Button `A` (upper)** | Leg 1 / Leg 2 | **`A1`** (`GP27`) + **`GND`** |
-| **Button `B` (lower)** | Leg 1 / Leg 2 | **`A2`** (`GP28`) + **`GND`** |
+| **Button `A` (upper)** | Leg 1 / Leg 2 | **`A1`** (`GP27`) + **`⊖`** (`GND`) |
+| **Button `B` (lower)** | Leg 1 / Leg 2 | **`INT`** (`GP19`) + **`⊖`** (`GND`) |
+
+> **Where is `GND` on the header?** Pimoroni marks all three ground pads on the side header with **`⊖`** (a circle with a minus sign — one below `5V`, one between `INT` and `A0`, and one below `SWD`). Using the `⊖` pad between `INT` and `A0` and the `⊖` pad below `SWD` gives each switch its own ground pad right next to `A1` and `INT`. *(The RP2350 board has no `A2` pad, so Button B uses `INT` / `GP19`.)*
 
 ---
 
 ## Step 7 — Close & Fasten the Rear Cover
 
-| Updated Rear Cover (Inside) | Rear Cover Assembly | Debossed R / B Pinholes |
+| Clamp-Only Rear Cover (Inside) | Drop-Down USB-C Cup Section | Debossed R / B Pinholes |
 | :---: | :---: | :---: |
-| ![Updated Slotted Rear Cover](images/rear_cover_updated.png) | ![Rear Cover Alignment](images/guide_05_rear_assembly.png) | ![Debossed R and B Pinholes](images/rear_rb_check.png) |
+| ![Clamp-Only Rear Cover](images/rear_cover_updated.png) | ![Drop-Down USB-C Cup Section](images/usb_cup_section.png) | ![Debossed R and B Pinholes](images/rear_rb_check.png) |
 
-1. Tuck all wires neatly into the open rear panel bays away from the 7 standoff bosses (especially the spare white HUB75 power plug — keep it clear of the top-center boss).
+1. Tuck all wires neatly into the open rear panel bays away from the 7 perimeter clamp stay pads (especially the spare white HUB75 power plug — keep it clear of the top-center pad).
 2. Lower `05_rear_cover` straight onto the back of the shell, guiding:
-   - The **UGREEN USB-C port** into the `16.5 × 24.0 mm` chamfered plug pocket.
+   - The **UGREEN USB-C barrel** into the centered drop-down cup (`8.0 × 15.0 mm` inner collar → `45°` support-free shroud → `12.5 × 19.5 mm` outer cable-boot pocket).
    - The **two hold-down posts** directly into the `A` and `B` switch cradles (they stop `0.3 mm` above each switch so neither switch can lift out).
-3. Start all **7 × `M3 × 12 mm`** screws down the 7 slotted standoffs (`±84.5 × ±87.2 mm`, `0 × ±87.2 mm`, `±88.5 × 0 mm`; `6.4 × 4.2` / `4.2 × 6.4 mm` slots) into the panel's brass inserts. Snug evenly — do not overtighten; the standoffs clamp the panel forward against the pixel grid, diffuser, and snap frame.
-4. Install the **4 × `M3 × 8 mm`** (or `M3 × 10 mm`) screws at the outer corners into the heat-set inserts.
+3. *(Optional quick pre-check)* Before printing a full rear cover on a fresh build, you can print [`stl/test_usb_jig.stl`](stl/test_usb_jig.stl) (~10 min) and hold it in the top-left rabbet corner (`images/test_usb_jig_preview.png` below) to verify USB-C cup and `R`/`B` pinhole fit first.
+4. Install the **4 × `M3 × 8 mm`** (or `M3 × 10 mm`) screws at the outer corners into the heat-set inserts. Tightening the 4 corners pulls all **7 solid `25.5 mm` flat clamp stays** onto the LED panel's black plastic perimeter frame, locking the panel → pixel grid → diffuser → snap frame stack cleanly with zero brass-insert alignment needed.
 5. Plug your USB-C power/data cable into the UGREEN port, press the cord into the vertical rear channel, and route it out through the bottom heel notch.
 6. *(Optional)* Press `4 × Ø10 mm` silicone pads into the bottom foot recesses. Use a paperclip in the debossed **`R`** (`RST`) and **`B`** (`BOOT`) rear pinholes when flashing firmware.
+
+![10-Minute USB-C Alignment Test Jig](images/test_usb_jig_preview.png)
 
 ---
 
