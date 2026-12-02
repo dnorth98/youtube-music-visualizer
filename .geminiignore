@@ -1,0 +1,33 @@
+# 3D Models & Slicer Exports (Biggest token hogs)
+*.stl
+*.STL
+*.step
+*.stp
+*.3mf
+*.obj
+*.gcode
+*.csg
+*.scad~
+*.fcstd
+*.f3d
+
+# Firmware Build Artifacts & SDKs
+build/
+*.uf2
+*.elf
+*.bin
+*.hex
+*.map
+pico-sdk/
+pimoroni-pico/
+
+# Python Environments & Backups
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+backups/
+*.zip
+*.tar.gz
