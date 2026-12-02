@@ -36,6 +36,8 @@ def test_static_ui_and_state_endpoints():
             "viz-style-buttons",
             "quick-viz-style-buttons",
             "art-pack-buttons",
+            "setup-wifi-password",
+            "btn-toggle-setup-pw",
         ):
             assert expected in root_resp.text
 

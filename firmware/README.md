@@ -67,8 +67,8 @@ The enclosure (`enclosure/`) does **not** reach the Interstate 75 W's onboard A/
 6. [`display.py`](display.py) — `Interstate75` (`32×32`) PicoGraphics renderer for `VISUALIZER`, `VISUALIZER_ONLY` (`BARS`/`MIRROR`/`DOTS`/`WAVE` + row-31 breathing floor glow), `PIXEL_ART`, `SETUP`, Wi-Fi radar, and all OSDs
 7. [`pixel_art.py`](pixel_art.py) — 4-pack 8-bit art dispatcher (built-in 9 `CLASSIC` scenes + RAM-safe lazy load/unload for `BROFORCE`, `SCIFI`, and `SYNTHWAVE`)
 8. [`art_broforce.py`](art_broforce.py) — Broforce 8-bit art pack (`RAMBRO`, `CHOPPER`, `RED_BARREL`, `FREEDOM_EAGLE`, `BROMINATOR`, `BRODATOR`, `THE_BRODE`, `CHECKPOINT`, `HELLFIRE`)
-9. [`art_scifi.py`](art_scifi.py) — 8-Bit Sci-Fi & Movies pack (`LIGHTSABER`, `DELOREAN`, `GHOSTBUSTERS`, `MATRIX_RAIN`, `TRON_CYCLES`, `ET_MOON`, `TREX_STORM`, `JAWS_WAVE`, `STRANGER_WALL`)
-10. [`art_synthwave.py`](art_synthwave.py) — 80s Neon / Synthwave pack (`OUTRUN_SUN`, `CASSETTE`, `BOOMBOX`, `NEON_PALMS`, `VINYL_SPIN`, `ARCADE_CAB`, `LASER_PYRAMID`, `CYBER_ROAD`, `VAPOR_SUN`)
+9. [`art_scifi.py`](art_scifi.py) — 8-Bit Sci-Fi & Movies pack (`LIGHTSABER`, `DELOREAN`, `GHOSTBUSTERS`, `MATRIX_RAIN`, `TRON_CYCLES`, `ET_MOON`, `TREX_STORM`, `JAWS_WAVE`, `HAL_9000`)
+10. [`art_synthwave.py`](art_synthwave.py) — 80s Neon / Synthwave pack (`OUTRUN_SUN`, `CASSETTE`, `BOOMBOX`, `NEON_PALMS`, `VINYL_SPIN`, `ARCADE_CAB`, `NEON_FLAMINGO`, `RETRO_TV`, `KITT_SCANNER`)
 
 ## Flashing & Deploying to Interstate 75 W (RP2350)
 
@@ -90,7 +90,7 @@ mpremote reset
 ```
 
 ### 3. First-Boot Wi-Fi & Server Setup
-- On first boot (or when holding **A + B** for ~3 s), the matrix displays `SETUP` and starts the open Wi-Fi AP **`YTM-Matrix-XXXX`**.
+- On first boot (or when holding **A + B** for ~3 s), the matrix displays `SETUP` and starts the Wi-Fi AP **`YTM-Matrix-XXXX`** (password: **`ytmsetup`**).
 - Connect from your phone or laptop, open `http://192.168.4.1` if the captive portal does not pop up automatically, select/enter your Wi-Fi **SSID** and **Password**, enter your required **Visualizer Server URL** (e.g. `http://192.168.1.50:8000` pointing to your Synology NAS or Pi), and optionally set Display Name and Panel Rotation (`0°` / `90°` / `180°` / `270°`).
 
 ## Host-Side Firmware Tests

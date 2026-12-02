@@ -46,6 +46,24 @@ def test_config_store_save_and_reload_roundtrip(tmp_path: Path):
     assert reloaded == custom
 
 
+def test_config_store_migrates_legacy_scene_ids(tmp_path: Path):
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(
+        '{"art_pack": "SCIFI", "pixel_art_scene": "STRANGER_WALL", "brightness": 0.7}',
+        encoding="utf-8",
+    )
+    loaded = ConfigStore(cfg_path).load(environ={})
+    assert loaded.art_pack == ArtPack.SCIFI
+    assert loaded.pixel_art_scene == PixelArtScene.HAL_9000
+    assert loaded.brightness == 0.7
+
+    env_migrated = apply_env_overrides(
+        AppSettings(),
+        environ={"YTM_VIZ_PIXEL_ART_SCENE": "VAPOR_SUN"},
+    )
+    assert env_migrated.pixel_art_scene == PixelArtScene.KITT_SCANNER
+
+
 def test_config_store_falls_back_gracefully_on_corrupt_json(tmp_path: Path):
     cfg_path = tmp_path / "config.json"
     cfg_path.write_text("{not valid json", encoding="utf-8")

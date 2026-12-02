@@ -76,8 +76,8 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
   3. **`8-Bit Art` (`PIXEL_ART`)**: **4 switchable art packs** (app-selectable) totaling **36 animated 32×32 scenes**, each with 9 scenes + `AUTO` cycling (and an animated chasing-arrows `AUTO` OSD). Shown automatically whenever a pinned Nest speaker stops or goes idle:
      - **Classic**: `Mario`, `Zelda Cave`, `Donkey Kong`, `Galaga`, `Space Invaders`, `Tetris`, `Pac-Man`, `Duck Hunt`, `Breakout`
      - **Broforce**: `Rambro`, `Chopper`, `Red Barrel`, `Freedom Eagle`, `Brominator`, `Brodator`, `The Brode`, `Checkpoint`, `Hellfire`
-     - **8-Bit Sci-Fi**: `Lightsaber`, `DeLorean`, `Ghostbusters`, `Matrix Rain`, `TRON Cycles`, `E.T. Moon`, `T-Rex Storm`, `Jaws Wave`, `Stranger Wall`
-     - **80s Neon**: `Outrun Sun`, `Cassette`, `Boombox`, `Neon Palms`, `Vinyl Spin`, `Arcade Cab`, `Laser Pyramid`, `Cyber Road`, `Vapor Sun`
+     - **8-Bit Sci-Fi**: `Lightsaber`, `DeLorean`, `Ghostbusters`, `Matrix Rain`, `TRON Cycles`, `E.T. Moon`, `T-Rex Storm`, `Jaws Wave`, `HAL 9000`
+     - **80s Neon**: `Outrun Sun`, `Cassette`, `Boombox`, `Neon Palms`, `Vinyl Spin`, `Arcade Cab`, `Neon Flamingo`, `Retro TV`, `K.I.T.T.`
 - **Mode-Switch & Status Icon OSDs**:
   - Mode transitions flash synced 2.5 s icon overlays: red YouTube Music logo (`YTM VIS`), spinning wooden vinyl turntable (`VISUAL`), and mini falling-block Tetris (`8-BIT`).
   - Boot Wi-Fi connecting screen (`WIFI` / `1/3`) animates a 3-arc radar icon.
@@ -89,7 +89,7 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
   - **Button B (short press)**: cycles **`YTM Vis` → `Visualizer Only` → `8-Bit Art`**.
   - **Button A (long press ~0.85 s)**: cycles panel brightness (**`100%` → `65%` → `35%` → `15%`**).
   - **Button B (long press ~0.85 s)**: cycles color themes (**`Rainbow` → `Neon` → `Cyberpunk` → `Fire` → `Ocean` → `YTM Red`**) with a swatch OSD.
-  - **Button A + B (hold ~3 s)**: launches the **Matrix Studio** Soft-AP Wi-Fi setup portal (`YTM-Matrix-XXXX` at `192.168.4.1`).
+  - **Button A + B (hold ~3 s)**: launches the **Matrix Studio** Soft-AP Wi-Fi setup portal (`YTM-Matrix-XXXX`, password `ytmsetup`, at `192.168.4.1`).
 - **Mobile-First PWA Web UI & Emulator**:
   - Installable as a phone home-screen app, with collapsible 32×32 LED matrix preview, active Nest speaker picker, passive **Rescan** (reads receiver status without ever launching Cast apps or disturbing TVs/displays), 4-pack **8-Bit Art** selector + 3×3 live preview gallery, and MAX9814 mic sensitivity slider.
 

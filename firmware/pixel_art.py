@@ -39,7 +39,7 @@ PACK_SCENES = {
         "ET_MOON",
         "TREX_STORM",
         "JAWS_WAVE",
-        "STRANGER_WALL",
+        "HAL_9000",
     ),
     "SYNTHWAVE": (
         "OUTRUN_SUN",
@@ -48,9 +48,9 @@ PACK_SCENES = {
         "NEON_PALMS",
         "VINYL_SPIN",
         "ARCADE_CAB",
-        "LASER_PYRAMID",
-        "CYBER_ROAD",
-        "VAPOR_SUN",
+        "NEON_FLAMINGO",
+        "RETRO_TV",
+        "KITT_SCANNER",
     ),
 }
 
@@ -82,16 +82,16 @@ SCENE_OSD_LABELS = {
     "ET_MOON": "ET MOON",
     "TREX_STORM": "T-REX",
     "JAWS_WAVE": "JAWS",
-    "STRANGER_WALL": "STRANGER",
+    "HAL_9000": "HAL 9000",
     "OUTRUN_SUN": "OUTRUN",
     "CASSETTE": "TAPE",
     "BOOMBOX": "BOOMBOX",
     "NEON_PALMS": "PALMS",
     "VINYL_SPIN": "VINYL",
     "ARCADE_CAB": "ARCADE",
-    "LASER_PYRAMID": "PYRAMID",
-    "CYBER_ROAD": "HIGHWAY",
-    "VAPOR_SUN": "VAPOR",
+    "NEON_FLAMINGO": "FLAMINGO",
+    "RETRO_TV": "RETRO TV",
+    "KITT_SCANNER": "K.I.T.T.",
 }
 
 _EXTRA_PACK_MODULES = {

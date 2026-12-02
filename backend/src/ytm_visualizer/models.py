@@ -97,7 +97,7 @@ class PixelArtScene(str, Enum):
     ET_MOON = "ET_MOON"
     TREX_STORM = "TREX_STORM"
     JAWS_WAVE = "JAWS_WAVE"
-    STRANGER_WALL = "STRANGER_WALL"
+    HAL_9000 = "HAL_9000"
     # 80s Neon / Synthwave
     OUTRUN_SUN = "OUTRUN_SUN"
     CASSETTE = "CASSETTE"
@@ -105,9 +105,9 @@ class PixelArtScene(str, Enum):
     NEON_PALMS = "NEON_PALMS"
     VINYL_SPIN = "VINYL_SPIN"
     ARCADE_CAB = "ARCADE_CAB"
-    LASER_PYRAMID = "LASER_PYRAMID"
-    CYBER_ROAD = "CYBER_ROAD"
-    VAPOR_SUN = "VAPOR_SUN"
+    NEON_FLAMINGO = "NEON_FLAMINGO"
+    RETRO_TV = "RETRO_TV"
+    KITT_SCANNER = "KITT_SCANNER"
 
 
 class TextStyle(str, Enum):

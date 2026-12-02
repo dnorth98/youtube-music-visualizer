@@ -443,7 +443,7 @@ def test_all_4_art_packs_36_scenes_and_lazy_module_unloading():
     assert next_pixel_art_scene("AUTO", t_sec=0.0, pack="SCIFI") == ("DELOREAN", 2)
     assert next_pixel_art_scene("MARIO", t_sec=0.0, pack="SYNTHWAVE") == ("CASSETTE", 2)
 
-    for sid in ("BROMINATOR", "STRANGER_WALL", "OUTRUN_SUN"):
+    for sid in ("BROMINATOR", "HAL_9000", "KITT_SCANNER"):
         osd_buf = bytes(
             disp.render_frame(
                 {"active": False, "display_mode": "PIXEL_ART", "brightness": 1.0},

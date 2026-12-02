@@ -27,6 +27,13 @@ logger = logging.getLogger(__name__)
 
 ENV_CONFIG_PATH = "YTM_VIZ_CONFIG"
 
+_LEGACY_SCENE_MAP: dict[str, str] = {
+    "STRANGER_WALL": "HAL_9000",
+    "LASER_PYRAMID": "NEON_FLAMINGO",
+    "CYBER_ROAD": "RETRO_TV",
+    "VAPOR_SUN": "KITT_SCANNER",
+}
+
 
 def default_config_path() -> Path:
     """Return the default config.json path, honoring YTM_VIZ_CONFIG if set."""
@@ -47,6 +54,8 @@ def _parse_bool(raw: str) -> bool | None:
 
 def _parse_enum(enum_cls, raw: str):
     cleaned = raw.strip().upper().replace("-", "_")
+    if enum_cls is PixelArtScene:
+        cleaned = _LEGACY_SCENE_MAP.get(cleaned, cleaned)
     return enum_cls(cleaned)
 
 
@@ -124,6 +133,12 @@ class ConfigStore:
                     try:
                         raw = self.path.read_text(encoding="utf-8")
                         data = json.loads(raw)
+                        if isinstance(data, dict):
+                            scene = data.get("pixel_art_scene")
+                            if isinstance(scene, str):
+                                mapped = _LEGACY_SCENE_MAP.get(scene.strip().upper())
+                                if mapped is not None:
+                                    data["pixel_art_scene"] = mapped
                         settings = AppSettings.model_validate(data)
                     except (OSError, json.JSONDecodeError, ValidationError) as exc:
                         logger.warning("Failed to load config %s (%s); using defaults", self.path, exc)

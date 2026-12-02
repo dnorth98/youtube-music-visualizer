@@ -11,7 +11,7 @@ SCENES = (
     ("ET_MOON", "E.T. Moon", "ET MOON"),
     ("TREX_STORM", "T-Rex Storm", "T-REX"),
     ("JAWS_WAVE", "Jaws Wave", "JAWS"),
-    ("STRANGER_WALL", "Stranger Wall", "STRANGER"),
+    ("HAL_9000", "HAL 9000", "HAL 9000"),
 )
 
 
@@ -31,16 +31,16 @@ def _draw_line(canvas, x0, y0, x1, y1, col):
 
 # 1. Crossed Lightsabers Clashing
 def _render_lightsaber(canvas, t_sec):
-    canvas.fill_rect(0, 0, 32, 32, (2, 4, 10))
+    canvas.fill_rect(0, 0, 32, 32, (0, 0, 0))
     for i in range(14):
         sx = (i * 11 + 3) % 30 + 1
         sy = (i * 7 + 5) % 30 + 1
-        br = 90 + (110 if int(t_sec * 4 + i) % 3 == 0 else 0)
-        canvas.set_pixel(sx, sy, (br, br, br + 20))
+        br = 145 + (100 if int(t_sec * 4 + i) % 3 == 0 else 0)
+        canvas.set_pixel(sx, sy, (br, br, min(255, br + 20)))
 
     # Hilts
-    _draw_line(canvas, 4, 27, 8, 23, (150, 165, 185))
-    _draw_line(canvas, 27, 27, 23, 23, (140, 145, 160))
+    _draw_line(canvas, 4, 27, 8, 23, (185, 200, 225))
+    _draw_line(canvas, 27, 27, 23, 23, (170, 182, 205))
 
     # Blue blade (bottom-left -> top-right) glow + white core
     for ox in (-1, 1):
@@ -61,12 +61,13 @@ def _render_lightsaber(canvas, t_sec):
 
 # 2. Back to the Future DeLorean + Fire Trails
 def _render_delorean(canvas, t_sec):
-    canvas.fill_rect(0, 0, 32, 32, (6, 8, 22))
-    # Starfield streaks + road
+    canvas.fill_rect(0, 0, 32, 32, (14, 36, 118))
+    # Starfield streaks + high-contrast road
     for i in range(6):
         sx = 31 - int((t_sec * 30.0 + i * 6.0) % 32)
-        canvas.fill_rect(sx, 3 + i * 3, 2, 1, (140, 195, 255))
-    canvas.fill_rect(0, 23, 32, 9, (18, 20, 30))
+        canvas.fill_rect(sx, 3 + i * 3, 2, 1, (165, 215, 255))
+    canvas.fill_rect(0, 23, 32, 9, (74, 86, 120))
+    canvas.fill_rect(0, 23, 32, 1, (0, 215, 255))
 
     # Blazing 88mph fire trails behind tires
     for x in range(0, 11):
@@ -77,16 +78,16 @@ def _render_delorean(canvas, t_sec):
     bob = int(round(math.sin(t_sec * 12.0)))
     dx, dy = 11, 14 + bob
     # Gullwing DeLorean silver silhouette
-    canvas.fill_rect(dx + 3, dy, 9, 3, (175, 190, 210))
-    canvas.fill_rect(dx + 5, dy + 1, 5, 2, (85, 215, 255))  # windshield/flux glow
-    canvas.fill_rect(dx, dy + 3, 17, 4, (195, 208, 225))
+    canvas.fill_rect(dx + 3, dy, 9, 3, (185, 200, 225))
+    canvas.fill_rect(dx + 5, dy + 1, 5, 2, (85, 225, 255))  # windshield/flux glow
+    canvas.fill_rect(dx, dy + 3, 17, 4, (205, 220, 240))
     canvas.fill_rect(dx, dy + 4, 2, 2, (255, 32, 42))        # red tail lights
     canvas.fill_rect(dx + 15, dy + 4, 2, 1, (235, 250, 255)) # headlights
     # Wheels with cyan flux glow
-    canvas.fill_rect(dx + 2, dy + 7, 4, 3, (28, 32, 42))
-    canvas.fill_rect(dx + 11, dy + 7, 4, 3, (28, 32, 42))
-    canvas.set_pixel(dx + 4, dy + 8, (0, 235, 255))
-    canvas.set_pixel(dx + 13, dy + 8, (0, 235, 255))
+    canvas.fill_rect(dx + 2, dy + 7, 4, 3, (0, 0, 0))
+    canvas.fill_rect(dx + 11, dy + 7, 4, 3, (0, 0, 0))
+    canvas.set_pixel(dx + 4, dy + 8, (0, 245, 255))
+    canvas.set_pixel(dx + 13, dy + 8, (0, 245, 255))
 
     # Electric lightning arc over flux roof
     if int(t_sec * 9.0) % 3 == 0:
@@ -95,7 +96,7 @@ def _render_delorean(canvas, t_sec):
 
 # 3. Ghostbusters Proton Stream + Slimer
 def _render_ghostbusters(canvas, t_sec):
-    canvas.fill_rect(0, 0, 32, 32, (6, 8, 18))
+    canvas.fill_rect(0, 0, 32, 32, (24, 20, 96))
 
     # Bouncing glowing green Slimer on right
     gx = 21 + int(round(math.sin(t_sec * 2.5) * 3.0))
@@ -107,7 +108,7 @@ def _render_ghostbusters(canvas, t_sec):
     canvas.fill_rect(gx - 2, gy + 2, 4, 2, (220, 35, 65))  # mouth
 
     # Proton wand in bottom-left
-    canvas.fill_rect(1, 25, 5, 4, (130, 140, 155))
+    canvas.fill_rect(1, 25, 5, 4, (170, 185, 210))
     canvas.fill_rect(5, 24, 2, 2, (255, 70, 35))
 
     # Wiggly crackling proton beam (orange + electric blue)
@@ -124,7 +125,7 @@ def _render_ghostbusters(canvas, t_sec):
 
 # 4. Matrix Digital Rain
 def _render_matrix_rain(canvas, t_sec):
-    canvas.fill_rect(0, 0, 32, 32, (0, 4, 0))
+    canvas.fill_rect(0, 0, 32, 32, (0, 0, 0))
     for col in range(0, 32, 2):
         speed = 7.0 + ((col * 5) % 9)
         offset = (col * 11) % 37
@@ -137,17 +138,17 @@ def _render_matrix_rain(canvas, t_sec):
                     color = (225, 255, 225)
                 else:
                     fade = 1.0 - (dy / trail_len)
-                    color = (0, _c8(240 * fade), _c8(55 * fade))
+                    color = (0, _c8(65 + 185 * fade), _c8(18 + 55 * fade))
                 canvas.set_pixel(col, py, color)
 
 
 # 5. TRON Light Cycles
 def _render_tron_cycles(canvas, t_sec):
-    canvas.fill_rect(0, 0, 32, 32, (2, 6, 16))
-    # Subtle dark cyber grid
+    canvas.fill_rect(0, 0, 32, 32, (0, 0, 0))
+    # Crisp glowing blue TRON cyber grid
     for i in range(0, 32, 4):
-        canvas.fill_rect(i, 0, 1, 32, (8, 22, 42))
-        canvas.fill_rect(0, i, 32, 1, (8, 22, 42))
+        canvas.fill_rect(i, 0, 1, 32, (24, 96, 185))
+        canvas.fill_rect(0, i, 32, 1, (24, 96, 185))
 
     # Cyan light cycle ribbon path (horizontal sweep + 90-deg turns)
     prog = (t_sec * 16.0) % 32.0
@@ -171,16 +172,16 @@ def _render_tron_cycles(canvas, t_sec):
 
 # 6. E.T. Bike Across Full Moon
 def _render_et_moon(canvas, t_sec):
-    canvas.fill_rect(0, 0, 32, 32, (6, 10, 28))
+    canvas.fill_rect(0, 0, 32, 32, (14, 38, 124))
     # Twinkling sky stars
     for i in range(10):
-        canvas.set_pixel((i * 7 + 2) % 30 + 1, (i * 5 + 1) % 16 + 1, (165, 185, 235))
+        canvas.set_pixel((i * 7 + 2) % 30 + 1, (i * 5 + 1) % 16 + 1, (190, 215, 255))
 
-    # Pine tree silhouette horizon along bottom
-    canvas.fill_rect(0, 27, 32, 5, (6, 14, 12))
+    # Pine tree horizon along bottom
+    canvas.fill_rect(0, 27, 32, 5, (18, 118, 56))
     for x in range(1, 31, 4):
-        canvas.fill_rect(x, 24, 2, 3, (10, 26, 18))
-        canvas.set_pixel(x, 23, (10, 26, 18))
+        canvas.fill_rect(x, 24, 2, 3, (32, 160, 74))
+        canvas.set_pixel(x, 23, (52, 195, 88))
 
     # Huge luminous full moon at (16, 13)
     for py in range(2, 25):
@@ -192,10 +193,10 @@ def _render_et_moon(canvas, t_sec):
                 shade = 245 if (px + py) % 7 != 0 else 215
                 canvas.set_pixel(px, py, (shade, shade - 8, shade - 35))
 
-    # Flying bicycle + E.T. silhouette across moon
+    # Crisp black flying bicycle + E.T. silhouette across luminous moon
     bx = int((t_sec * 8.0) % 38) - 5
     by = 11 + int(round(math.sin(t_sec * 2.2) * 1.5))
-    sil = (10, 12, 22)
+    sil = (0, 0, 0)
     for wx, wy in ((bx, by + 3), (bx + 6, by + 3)):
         canvas.fill_rect(wx, wy, 3, 3, sil)
     canvas.fill_rect(bx + 1, by + 2, 6, 1, sil)
@@ -205,88 +206,115 @@ def _render_et_moon(canvas, t_sec):
 
 # 7. T-Rex in Lightning Rainstorm
 def _render_trex_storm(canvas, t_sec):
-    flash = (t_sec % 3.0) < 0.25
-    sky = (65, 80, 115) if flash else (6, 10, 20)
+    flash = (t_sec % 3.0) < 0.28
+    sky = (145, 200, 255) if flash else (28, 58, 128)
     canvas.fill_rect(0, 0, 32, 32, sky)
-    canvas.fill_rect(0, 27, 32, 5, (14, 28, 16))
+    canvas.fill_rect(0, 27, 32, 2, (38, 158, 54))
+    canvas.fill_rect(0, 29, 32, 3, (138, 78, 34))
 
     # Jagged lightning bolt during storm flash
     if flash:
         _draw_line(canvas, 24, 0, 20, 9, (220, 248, 255))
         _draw_line(canvas, 20, 9, 25, 16, (255, 255, 255))
-        _draw_line(canvas, 25, 16, 22, 25, (130, 230, 255))
+        _draw_line(canvas, 25, 16, 22, 25, (200, 245, 255))
     else:
         for r in range(8):
             rx = (r * 5 + int(t_sec * 4)) % 31
             ry = int(t_sec * 22 + r * 5) % 27
-            canvas.set_pixel(rx, ry, (55, 85, 130))
+            canvas.set_pixel(rx, ry, (115, 198, 255))
 
-    # T-Rex silhouette
-    dino_col = (24, 34, 24) if flash else (44, 72, 46)
+    # Vibrant green T-Rex (or stark pure-black silhouette during lightning flash)
+    dino_col = (0, 0, 0) if flash else (72, 215, 70)
+    belly_col = (0, 0, 0) if flash else (138, 245, 95)
+    shade_col = (0, 0, 0) if flash else (32, 138, 48)
     roar = 1 if int(t_sec * 3.0) % 2 == 0 else 0
-    canvas.fill_rect(10, 8, 9, 5, dino_col)          # head
-    canvas.fill_rect(14, 13 + roar, 5, 2, dino_col)  # lower jaw
-    canvas.fill_rect(8, 13, 6, 10, dino_col)         # torso
-    canvas.fill_rect(2, 18, 6, 4, dino_col)          # tail
-    canvas.fill_rect(9, 23, 2, 5, dino_col)          # legs
+
+    canvas.fill_rect(10, 7, 10, 6, dino_col)           # head
+    canvas.fill_rect(10, 7, 9, 1, belly_col)           # brow highlight
+    canvas.fill_rect(14, 13 + roar, 6, 2, dino_col)    # lower jaw
+    canvas.fill_rect(14, 12, 5, 1, (225, 32, 42))      # roaring mouth interior
+    for tx in (15, 17, 19):
+        canvas.set_pixel(tx, 12, (255, 255, 255))      # teeth
+    canvas.fill_rect(8, 13, 6, 10, dino_col)           # torso
+    canvas.fill_rect(12, 15, 2, 6, belly_col)          # lighter belly
+    canvas.fill_rect(14, 16, 2, 2, shade_col)          # tiny T-Rex arm
+    canvas.fill_rect(2, 18, 6, 4, dino_col)            # tail
+    canvas.fill_rect(0, 19, 2, 2, shade_col)
+    canvas.fill_rect(9, 23, 2, 5, dino_col)            # legs
     canvas.fill_rect(12, 23, 2, 5, dino_col)
-    canvas.set_pixel(15, 10, (255, 185, 30))         # glowing amber eye
+    canvas.set_pixel(15, 9, (255, 215, 30))            # glowing amber eye
 
 
 # 8. Jaws Shark Fin in Moonlit Waves
 def _render_jaws_wave(canvas, t_sec):
-    canvas.fill_rect(0, 0, 32, 32, (4, 8, 22))
+    canvas.fill_rect(0, 0, 32, 32, (14, 38, 118))
     # Crescent moon
-    canvas.fill_rect(24, 3, 5, 5, (245, 240, 200))
-    canvas.fill_rect(26, 3, 4, 4, (4, 8, 22))
+    canvas.fill_rect(24, 3, 5, 5, (255, 245, 195))
+    canvas.fill_rect(26, 3, 4, 4, (14, 38, 118))
 
-    # Shark fin gliding left-to-right across water surface
+    # High-contrast shark fin gliding left-to-right across water surface
     fx = int((t_sec * 10.0) % 40) - 5
     fy = 15 + int(round(math.sin(t_sec * 4.0) * 1.0))
-    canvas.fill_rect(fx, fy - 4, 2, 5, (52, 68, 86))
-    canvas.fill_rect(fx - 1, fy - 1, 4, 2, (40, 56, 74))
+    canvas.fill_rect(fx, fy - 4, 2, 5, (158, 178, 205))
+    canvas.set_pixel(fx + 1, fy - 4, (225, 242, 255))
+    canvas.fill_rect(fx - 1, fy - 1, 4, 2, (128, 150, 180))
     canvas.set_pixel(fx - 2, fy + 1, (225, 245, 255))
 
-    # Rolling dark ocean & foam crests
+    # Rolling ocean & bright foam crests
     for x in range(32):
         wy = 17 + int(round(math.sin(t_sec * 4.2 + x * 0.45) * 1.5))
-        canvas.fill_rect(x, wy, 1, 32 - wy, (10, 48, 92))
-        canvas.set_pixel(x, wy, (110, 215, 245))
+        canvas.fill_rect(x, wy, 1, 32 - wy, (18, 112, 218))
+        canvas.set_pixel(x, wy, (150, 240, 255))
         if (x + int(t_sec * 6)) % 5 == 0:
-            canvas.set_pixel(x, wy + 4, (24, 92, 148))
+            canvas.set_pixel(x, wy + 4, (68, 180, 255))
 
 
-# 9. Stranger Things Alphabet Bulbs Wall
-def _render_stranger_wall(canvas, t_sec):
-    canvas.fill_rect(0, 0, 32, 32, (28, 20, 18))
-    # Subtle vintage wallpaper stripes
-    for x in range(0, 32, 4):
-        canvas.fill_rect(x, 0, 1, 32, (36, 26, 22))
+# 9. HAL 9000 Optical Console Eye
+def _render_hal_9000(canvas, t_sec):
+    canvas.fill_rect(0, 0, 32, 32, (0, 0, 0))
+    # Brushed bright-silver metallic outer console frame
+    canvas.fill_rect(4, 1, 24, 30, (185, 195, 210))
+    canvas.fill_rect(5, 2, 22, 28, (115, 125, 145))
+    canvas.fill_rect(6, 3, 20, 26, (0, 0, 0))
+    for bx, by in ((5, 2), (26, 2), (5, 29), (26, 29)):
+        canvas.set_pixel(bx, by, (235, 240, 250))
 
-    bulb_colors = (
-        (255, 35, 45),
-        (255, 215, 35),
-        (0, 235, 255),
-        (45, 235, 95),
-        (255, 45, 195),
-    )
-    active_step = int(t_sec * 2.2) % 10
-    rows = (8, 16, 24)
-    idx = 0
-    for ry in rows:
-        # Dark draped wire
-        for x in range(2, 30):
-            sag = int(round(math.sin(x * 0.35) * 1.5))
-            canvas.set_pixel(x, ry + sag, (14, 14, 18))
-        for bx in range(4, 29, 6):
-            sag = int(round(math.sin(bx * 0.35) * 1.5))
-            base = bulb_colors[idx % len(bulb_colors)]
-            lit = (idx == active_step % 15) or ((int(t_sec * 3.0) + idx) % 4 == 0)
-            col = base if lit else (_c8(base[0] * 0.25), _c8(base[1] * 0.25), _c8(base[2] * 0.25))
-            canvas.fill_rect(bx, ry + sag + 1, 2, 2, col)
-            if lit:
-                canvas.set_pixel(bx, ry + sag, (255, 255, 235))
-            idx += 1
+    # Iconic top HAL 9000 blue + silver nameplate bar
+    canvas.fill_rect(7, 4, 9, 3, (25, 115, 235))
+    canvas.fill_rect(16, 4, 9, 3, (210, 220, 235))
+    for lx in (8, 10, 12, 14):
+        canvas.set_pixel(lx, 5, (235, 245, 255))
+    for rx in (17, 19, 21, 23):
+        canvas.set_pixel(rx, 5, (25, 45, 85))
+
+    # Center optical eye with chrome lens bezel + pulsing crimson iris
+    cx, cy = 15.5, 15.5
+    pulse = 0.72 + 0.28 * math.sin(t_sec * 2.6)
+    for py in range(8, 24):
+        dy = py - cy
+        for px in range(8, 24):
+            dx = px - cx
+            r = math.sqrt(dx * dx + dy * dy)
+            if 5.8 <= r <= 7.6:
+                col = (240, 248, 255) if (dx + dy) < -3.0 else ((130, 140, 160) if (dx + dy) > 3.5 else (195, 205, 220))
+                canvas.set_pixel(px, py, col)
+            elif r <= 4.7:
+                if r <= 1.35:
+                    canvas.set_pixel(px, py, (255, _c8(215 * pulse), _c8(95 * pulse)))
+                elif r <= 3.0:
+                    canvas.set_pixel(px, py, (_c8(255 * pulse), _c8(42 * pulse), 10))
+                else:
+                    canvas.set_pixel(px, py, (_c8(185 * pulse), 8, 8))
+
+    # Crisp glass reflection glint on top-left of lens
+    canvas.set_pixel(12, 12, (255, 255, 255))
+    canvas.set_pixel(13, 12, (195, 225, 255))
+    canvas.set_pixel(12, 13, (195, 225, 255))
+
+    # Bottom silver speaker grille dot-matrix
+    for sy in (25, 27):
+        for sx in range(8, 24, 2):
+            canvas.set_pixel(sx + (sy & 1), sy, (165, 175, 195))
 
 
 def render_scene(canvas, scene_id, t_sec):
@@ -308,8 +336,8 @@ def render_scene(canvas, scene_id, t_sec):
         _render_trex_storm(canvas, t_sec)
     elif sid == "JAWS_WAVE":
         _render_jaws_wave(canvas, t_sec)
-    elif sid == "STRANGER_WALL":
-        _render_stranger_wall(canvas, t_sec)
+    elif sid == "HAL_9000":
+        _render_hal_9000(canvas, t_sec)
     else:
         return False
     return True

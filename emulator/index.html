@@ -353,6 +353,27 @@
           <p class="hint-muted">Synced to the Interstate 75 W hardware microphone.</p>
         </div>
 
+        <div class="drawer-section">
+          <div class="drawer-row-between">
+            <div class="field-label" style="margin:0">Panel Wi-Fi Setup</div>
+            <span class="badge">YTM-Matrix-XXXX</span>
+          </div>
+          <div class="secret-row">
+            <input
+              type="password"
+              id="setup-wifi-password"
+              class="secret-input"
+              value="ytmsetup"
+              readonly
+              aria-label="Initial setup Wi-Fi password"
+            />
+            <button type="button" id="btn-toggle-setup-pw" class="btn btn-secondary btn-sm" aria-pressed="false">
+              Show
+            </button>
+          </div>
+          <p class="hint-muted">Hold Button A + B (~3s) on the panel, join its Wi-Fi, then open http://192.168.4.1.</p>
+        </div>
+
         <details class="payload-details">
           <summary>Emulator Preview (Look &amp; Browser Audio)</summary>
           <div class="drawer-row-between spaced-top-sm">

@@ -21,6 +21,8 @@
   const settingsBackdrop = document.getElementById("settings-backdrop");
   const settingsOpenBtn = document.getElementById("btn-settings-open");
   const settingsCloseBtn = document.getElementById("btn-settings-close");
+  const setupWifiPwInput = document.getElementById("setup-wifi-password");
+  const toggleSetupPwBtn = document.getElementById("btn-toggle-setup-pw");
 
   const tabNowPlaying = document.getElementById("tab-now-playing");
   const tabArt = document.getElementById("tab-art");
@@ -103,12 +105,21 @@
     }
   }
 
+  function setSetupPasswordVisible(visible) {
+    if (!setupWifiPwInput || !toggleSetupPwBtn) return;
+    setupWifiPwInput.type = visible ? "text" : "password";
+    toggleSetupPwBtn.textContent = visible ? "Hide" : "Show";
+    toggleSetupPwBtn.setAttribute("aria-pressed", String(visible));
+  }
+
   function setSettingsOpen(open) {
     settingsOpen = open;
     settingsDrawer.classList.toggle("hidden", !open);
     settingsBackdrop.classList.toggle("hidden", !open);
     if (open) {
       refreshDiagnostics(true);
+    } else {
+      setSetupPasswordVisible(false);
     }
   }
 
@@ -711,6 +722,11 @@
   settingsOpenBtn.addEventListener("click", () => setSettingsOpen(true));
   settingsCloseBtn.addEventListener("click", () => setSettingsOpen(false));
   settingsBackdrop.addEventListener("click", () => setSettingsOpen(false));
+  if (toggleSetupPwBtn && setupWifiPwInput) {
+    toggleSetupPwBtn.addEventListener("click", () => {
+      setSetupPasswordVisible(setupWifiPwInput.type === "password");
+    });
+  }
 
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
