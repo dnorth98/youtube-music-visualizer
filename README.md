@@ -104,8 +104,8 @@ Settings updated through the web UI or hardware buttons persist automatically to
 
 Optional environment variable overrides (`YTM_VIZ_*`) take precedence at startup:
 - `YTM_VIZ_SOURCE` (`CAST` | `MOCK`)
-- `YTM_VIZ_DISPLAY_MODE` (`VISUALIZER` | `PIXEL_ART` | `SPECTRUM` | `ARTWORK`)
-- `YTM_VIZ_COLOR_THEME` (`RAINBOW` | `NEON` | `CYBERPUNK` | `FIRE` | `OCEAN` | `YTM_RED` | `ARTWORK`)
+- `YTM_VIZ_DISPLAY_MODE` (`VISUALIZER` | `VISUALIZER_ONLY` | `PIXEL_ART`)
+- `YTM_VIZ_COLOR_THEME` (`RAINBOW` | `NEON` | `CYBERPUNK` | `FIRE` | `OCEAN` | `YTM_RED`)
 - `YTM_VIZ_PIXEL_ART_SCENE` (`AUTO` | `MARIO` | `ZELDA_CAVE` | `DONKEY_KONG` | `GALAGA` | `SPACE_INVADERS` | `TETRIS` | `PACMAN` | `DUCK_HUNT` | `BREAKOUT`)
 - `YTM_VIZ_TEXT_STYLE` (`STATIC` | `SCROLL`)
 - `YTM_VIZ_BRIGHTNESS` (`0.1`..`1.0`)
@@ -116,40 +116,73 @@ Optional environment variable overrides (`YTM_VIZ_*`) take precedence at startup
 
 ## Deploying on Synology NAS (DSM 7 Container Manager)
 
-A multi-arch container image (`linux/amd64` + `linux/arm64`) is built automatically by GitHub Actions ([.github/workflows/docker.yml](.github/workflows/docker.yml)) and published to GitHub Container Registry (`ghcr.io/dnorth98/youtube-music-visualizer:latest`).
+A multi-arch container image (`linux/amd64` + `linux/arm64`) is built automatically by GitHub Actions ([.github/workflows/docker.yml](.github/workflows/docker.yml)) whenever backend/emulator changes land on `main` and published to GitHub Container Registry (`ghcr.io/dnorth98/youtube-music-visualizer:latest`).
 
-1. **Verify the first image build**: In GitHub → **Actions**, confirm **Build & Publish Docker Image (GHCR)** completed on `main`.
-2. **Create a read-only GitHub token**: On GitHub → **Settings → Developer settings → Personal access tokens → Tokens (classic)**, generate a token with **only** the **`read:packages`** scope (no `repo` access).
-3. **Authenticate Synology to `ghcr.io` (one-time)**:
-   - Either add `ghcr.io` under **Container Manager → Registry → Settings → Add** (`https://ghcr.io`, username `dnorth98`, password = your `read:packages` token), **or** SSH into the Synology once and run:
-     ```bash
-     sudo docker login ghcr.io -u dnorth98
+### Prerequisites
+- Install **Container Manager** from DSM **Package Center** (this automatically creates the `/docker` shared folder). **Git Server is not required.**
+
+### 1. Verify the GitHub Actions Build
+In your GitHub repository → **Actions**, confirm **Build & Publish Docker Image (GHCR)** finished with a green checkmark on `main`.
+
+### 2. Create a Read-Only GitHub Token
+1. Go to GitHub → **Settings → Developer settings → Personal access tokens → Tokens (classic)**.
+2. Click **Generate new token (classic)**.
+3. Check **only** the **`read:packages`** scope (do **not** grant `repo` or `write:packages`).
+4. Click **Generate token** and copy the token (`ghp_...`).
+
+### 3. Log Synology into `ghcr.io` via SSH (One-Time)
+> **Why SSH instead of the Registry GUI?** Container Manager **Projects** run `docker compose` as `root` and read credentials from `/root/.docker/config.json`. Adding `ghcr.io` in DSM's Registry GUI alone often fails with `Head "https://ghcr.io/v2/.../manifests/latest": denied` for private GHCR packages.
+
+1. In DSM, open **Control Panel → Terminal & SNMP**, check **Enable SSH service**, and click **Apply**.
+2. SSH into your Synology as your admin user and run:
+   ```bash
+   sudo docker login ghcr.io -u dnorth98
+   ```
+3. When prompted for the password, paste your **`read:packages`** token. You should see `Login Succeeded`.
+4. *(Optional)* You can disable SSH again in Control Panel once logged in; the credential stays saved in `/root/.docker/config.json`.
+
+### 4. Create the Folder Structure
+In DSM **File Station**, open the **`docker`** shared folder and create:
+```text
+/docker/ytm-visualizer/config
+```
+*(Full disk path: `/volume1/docker/ytm-visualizer/config` — stores persistent `config.json` settings across container updates.)*
+
+### 5. Create the Container Manager Project
+1. Open **DSM Main Menu → Container Manager → Project → Create**.
+2. Fill in the Project settings:
+   - **Project name**: `ytm-visualizer`
+   - **Path**: `/docker/ytm-visualizer`
+   - **Source**: choose **Create docker-compose.yml** and paste [docker-compose.yml](docker-compose.yml):
+     ```yaml
+     services:
+       ytm-visualizer:
+         image: ghcr.io/dnorth98/youtube-music-visualizer:latest
+         container_name: ytm-visualizer
+         network_mode: host
+         restart: unless-stopped
+         environment:
+           - TZ=America/New_York
+           - YTM_VIZ_PORT=8000
+           - YTM_VIZ_CONFIG=/config/config.json
+         volumes:
+           - ./config:/config
      ```
-     *(Paste the `read:packages` token as the password.)*
-4. **Create folders in File Station**: Under your `docker` shared folder, create `ytm-visualizer/config` (full path `/volume1/docker/ytm-visualizer/config`).
-5. **Create the Project in Container Manager**:
-   - Open **Container Manager → Project → Create**:
-     - **Project name**: `ytm-visualizer`
-     - **Path**: `/docker/ytm-visualizer`
-     - **Source**: **Create docker-compose.yml**, then paste [docker-compose.yml](docker-compose.yml):
-       ```yaml
-       services:
-         ytm-visualizer:
-           image: ghcr.io/dnorth98/youtube-music-visualizer:latest
-           container_name: ytm-visualizer
-           network_mode: host
-           restart: unless-stopped
-           environment:
-             - TZ=America/New_York
-             - YTM_VIZ_PORT=8000
-             - YTM_VIZ_CONFIG=/config/config.json
-           volumes:
-             - ./config:/config
-       ```
-   - Finish the wizard (`network_mode: host` allows Google Nest Cast multicast discovery on your LAN).
-6. **Verify & Update**:
-   - Open `http://<synology-ip>:8000` in your browser and point the Interstate 75 W's **Visualizer Server URL** to `http://<synology-ip>:8000`.
-   - To update later after pushing code to `main`, open **Container Manager → Project → `ytm-visualizer`** and click **Action → Clean / Update image** (or pull `ghcr.io/dnorth98/youtube-music-visualizer:latest` under **Image** and restart the project).
+3. Click **Next**. On **Web portal settings**, leave **Set up web portal via Web Station** **unchecked** and click **Next → Done**.
+   > `network_mode: host` is required so `pychromecast` can receive LAN multicast mDNS from your Google Nest speakers, and it binds port `8000` directly on your NAS IP. If port `8000` is already used by another service, change `YTM_VIZ_PORT` in `docker-compose.yml`.
+
+### 6. Verify & Point Your Interstate 75 W Panel
+1. Open `http://<synology-ip>:8000` in your browser and confirm your Google Nest speakers show up under **Nest Speakers** (tap **Rescan** if needed).
+2. On the Interstate 75 W, hold **Button A + B** (~3 s) to open the setup portal and set **Visualizer Server URL** to `http://<synology-ip>:8000`.
+3. *(Optional, if migrating from a Raspberry Pi)* Stop the old Pi service:
+   ```bash
+   sudo systemctl disable --now ytm-visualizer
+   ```
+
+### 7. Updating Later
+Whenever backend or emulator changes are pushed to `main` and **Build & Publish Docker Image (GHCR)** finishes on GitHub:
+1. Open **Container Manager → Project → `ytm-visualizer`**.
+2. Click **Action → Build** (or go to **Image**, pull `ghcr.io/dnorth98/youtube-music-visualizer:latest`, and restart the project).
 
 ## Deploying on Raspberry Pi 5 (Debian 12 Bookworm)
 
