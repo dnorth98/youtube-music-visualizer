@@ -731,6 +731,25 @@ def create_app(
     ) -> DeviceNowPlayingPayload:
         return controller.get_device_payload(include_art=include_art)
 
+    @app.post("/api/device/settings", response_model=DeviceNowPlayingPayload)
+    async def post_device_settings(payload: SettingsUpdate) -> DeviceNowPlayingPayload:
+        controller.update_settings(payload)
+        return controller.get_device_payload(include_art=False)
+
+    @app.post("/api/device/button/{action}", response_model=DeviceNowPlayingPayload)
+    async def post_device_button(action: str) -> DeviceNowPlayingPayload:
+        if action == "a":
+            controller.press_button_a()
+        elif action == "b":
+            controller.press_button_b()
+        elif action == "a-long":
+            controller.press_button_a_long()
+        elif action == "b-long":
+            controller.press_button_b_long()
+        else:
+            raise HTTPException(status_code=400, detail=f"Unknown button action: {action}")
+        return controller.get_device_payload(include_art=False)
+
     @app.websocket("/ws/emulator")
     async def ws_emulator(websocket: WebSocket) -> None:
         await websocket.accept()

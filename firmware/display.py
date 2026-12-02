@@ -517,7 +517,10 @@ class MatrixDisplay:
         if msg:
             amber = (_clamp8(255 * pulse), _clamp8(155 * pulse), 28)
             self._draw_corner_brackets(amber, (255, 72, 64))
-            lines = wrap_text_3x5(str(msg) + " SPEAKERS", max_chars=8, max_lines=3)
+            label = str(msg).strip().upper()
+            if label == "NO ACTIVE":
+                label = "NO ACTIVE SPEAKERS"
+            lines = wrap_text_3x5(label, max_chars=8, max_lines=3)
             line_h = 6
             total_h = len(lines) * line_h - 1
             start_y = max(5, (28 - total_h) // 2)

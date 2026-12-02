@@ -1,9 +1,9 @@
-"""Debounced Button A/B gesture controller for Interstate 75 W (GP27/GP28 + SW_A/SW_B)."""
+"""Debounced Button A/B gesture controller for Interstate 75 W (GP27/GP19 + SW_A/SW_B)."""
 
 import time
 
-PIN_BUTTON_A = 27  # Header A1 / GP27 (external case switch, active-low)
-PIN_BUTTON_B = 28  # Header A2 / GP28 (external case switch, active-low)
+PIN_BUTTON_A = 27  # Header A1  / GP27 (external case switch, active-low)
+PIN_BUTTON_B = 19  # Header INT / GP19 (external case switch, active-low)
 
 DEBOUNCE_MS = 20
 LONG_PRESS_MS = 850
@@ -158,7 +158,7 @@ class ButtonController:
 
 
 def make_hardware_button_controller(i75=None):
-    """Build a ButtonController wired to GP27/GP28 + onboard Interstate 75 SW_A/SW_B."""
+    """Build a ButtonController wired to GP27/GP19 + onboard Interstate 75 SW_A/SW_B."""
     from machine import Pin
 
     pin_a = Pin(PIN_BUTTON_A, Pin.IN, Pin.PULL_UP)

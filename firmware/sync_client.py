@@ -179,7 +179,7 @@ class DeviceState:
     def track_signature(self):
         return (self.title, self.artist, self.album)
 
-    def apply_now_playing(self, payload, now_ms=None):
+    def apply_now_playing(self, payload, now_ms=None, skip_fields=None):
         if not isinstance(payload, dict):
             return
         if now_ms is None:
@@ -200,15 +200,27 @@ class DeviceState:
         self.duration_sec = float(dur) if dur is not None else None
         self._pos_anchor_ms = now_ms
 
-        if self._can_overwrite("display_mode", now_ms) and payload.get("display_mode"):
+        if (
+            (not skip_fields or "display_mode" not in skip_fields)
+            and self._can_overwrite("display_mode", now_ms)
+            and payload.get("display_mode")
+        ):
             self.display_mode = str(payload["display_mode"]).upper()
-        if self._can_overwrite("color_theme", now_ms) and payload.get("color_theme"):
+        if (
+            (not skip_fields or "color_theme" not in skip_fields)
+            and self._can_overwrite("color_theme", now_ms)
+            and payload.get("color_theme")
+        ):
             self.color_theme = str(payload["color_theme"]).upper()
         if payload.get("pixel_art_scene"):
             self.pixel_art_scene = str(payload["pixel_art_scene"]).upper()
         if payload.get("text_style"):
             self.text_style = str(payload["text_style"]).upper()
-        if self._can_overwrite("brightness", now_ms) and payload.get("brightness") is not None:
+        if (
+            (not skip_fields or "brightness" not in skip_fields)
+            and self._can_overwrite("brightness", now_ms)
+            and payload.get("brightness") is not None
+        ):
             try:
                 self.brightness = max(0.1, min(1.0, float(payload["brightness"])))
             except (TypeError, ValueError):
@@ -299,43 +311,86 @@ class DeviceState:
                 pass
 
     def apply_button_snapshot(self, action, snapshot, now_ms=None):
-        """Apply a `StateSnapshot` returned by `/api/hardware/button/*` and return overlay."""
+        """Apply a `DeviceNowPlayingPayload` or legacy `StateSnapshot` and return overlay."""
         if not isinstance(snapshot, dict):
             return None
         if now_ms is None:
             now_ms = _ticks_ms()
 
         self.online = True
-        settings = snapshot.get("settings") or {}
-        if settings.get("display_mode"):
-            self.display_mode = str(settings["display_mode"]).upper()
-        if settings.get("color_theme"):
-            self.color_theme = str(settings["color_theme"]).upper()
-        if settings.get("pixel_art_scene"):
-            self.pixel_art_scene = str(settings["pixel_art_scene"]).upper()
-        if settings.get("text_style"):
-            self.text_style = str(settings["text_style"]).upper()
-        if settings.get("brightness") is not None:
-            try:
-                self.brightness = max(0.1, min(1.0, float(settings["brightness"])))
-            except (TypeError, ValueError):
-                pass
+        if "settings" in snapshot or "now_playing" in snapshot:
+            settings = snapshot.get("settings") or {}
+            if settings.get("display_mode"):
+                self.display_mode = str(settings["display_mode"]).upper()
+            if settings.get("color_theme"):
+                self.color_theme = str(settings["color_theme"]).upper()
+            if settings.get("pixel_art_scene"):
+                self.pixel_art_scene = str(settings["pixel_art_scene"]).upper()
+            if settings.get("text_style"):
+                self.text_style = str(settings["text_style"]).upper()
+            if settings.get("brightness") is not None:
+                try:
+                    self.brightness = max(0.1, min(1.0, float(settings["brightness"])))
+                except (TypeError, ValueError):
+                    pass
 
-        np = snapshot.get("now_playing") or {}
-        if np:
-            self.active = bool(np.get("active", self.active))
-            if np.get("player_state"):
-                self.state = str(np["player_state"]).upper()
-            self.title = str(np.get("title") or "")
-            self.artist = str(np.get("artist") or "")
-            self.album = str(np.get("album") or "")
-            self.speaker = str(np.get("speaker_name") or "")
-            self.is_group = bool(np.get("is_group", False))
-            if np.get("position_sec") is not None:
-                self.position_sec = float(np["position_sec"])
+            if snapshot.get("active_speaker_count") is not None:
+                try:
+                    self.active_speaker_count = int(snapshot["active_speaker_count"])
+                except (TypeError, ValueError):
+                    pass
+
+            np = snapshot.get("now_playing") or {}
+            if np:
+                self.active = bool(np.get("active", self.active))
+                if np.get("player_state"):
+                    self.state = str(np["player_state"]).upper()
+                self.title = str(np.get("title") or "")
+                self.artist = str(np.get("artist") or "")
+                self.album = str(np.get("album") or "")
+                self.speaker = str(np.get("speaker_name") or "")
+                self.is_group = bool(np.get("is_group", False))
+                if np.get("position_sec") is not None:
+                    self.position_sec = float(np["position_sec"])
+                    self._pos_anchor_ms = now_ms
+                if np.get("duration_sec") is not None:
+                    self.duration_sec = float(np["duration_sec"])
+        else:
+            if snapshot.get("display_mode"):
+                self.display_mode = str(snapshot["display_mode"]).upper()
+            if snapshot.get("color_theme"):
+                self.color_theme = str(snapshot["color_theme"]).upper()
+            if snapshot.get("pixel_art_scene"):
+                self.pixel_art_scene = str(snapshot["pixel_art_scene"]).upper()
+            if snapshot.get("text_style"):
+                self.text_style = str(snapshot["text_style"]).upper()
+            if snapshot.get("brightness") is not None:
+                try:
+                    self.brightness = max(0.1, min(1.0, float(snapshot["brightness"])))
+                except (TypeError, ValueError):
+                    pass
+            if snapshot.get("active_speaker_count") is not None:
+                try:
+                    self.active_speaker_count = int(snapshot["active_speaker_count"])
+                except (TypeError, ValueError):
+                    pass
+
+            self.active = bool(snapshot.get("active", self.active))
+            if snapshot.get("state"):
+                self.state = str(snapshot["state"]).upper()
+            self.title = str(snapshot.get("title") or "")
+            self.artist = str(snapshot.get("artist") or "")
+            self.album = str(snapshot.get("album") or "")
+            self.speaker = str(snapshot.get("speaker") or "")
+            self.is_group = bool(snapshot.get("is_group", False))
+            if snapshot.get("position_sec") is not None:
+                self.position_sec = float(snapshot["position_sec"])
                 self._pos_anchor_ms = now_ms
-            if np.get("duration_sec") is not None:
-                self.duration_sec = float(np["duration_sec"])
+            if snapshot.get("duration_sec") is not None:
+                self.duration_sec = float(snapshot["duration_sec"])
+            pal = snapshot.get("palette")
+            if isinstance(pal, list) and len(pal) >= 3:
+                self.palette = pal[:3]
 
         overlay = snapshot.get("overlay")
         if action == "a" and isinstance(overlay, dict) and overlay.get("active"):
@@ -352,7 +407,7 @@ class DeviceState:
                 "expires_ms": now_ms + int(rem * 1000),
                 "message": overlay.get("message"),
             }
-        if action == "b" and isinstance(overlay, dict) and overlay.get("active"):
+        if action in ("b", "settings") and isinstance(overlay, dict) and overlay.get("active"):
             ov_type = overlay.get("overlay_type")
             dur = float(overlay.get("duration_sec") or 3.0)
             rem = float(overlay.get("remaining_sec") or dur)
@@ -434,7 +489,7 @@ class SyncClient:
         device_id,
         device_name="YTM Matrix",
         firmware_version="0.1.0",
-        timeout_sec=2.0,
+        timeout_sec=2.5,
     ):
         self.backend_url = (backend_url or "").strip().rstrip("/")
         self.device_id = device_id
@@ -445,6 +500,8 @@ class SyncClient:
         self._addr = None
         self._sock = None
         self._lock = asyncio.Lock()
+        self._compact_endpoints = True
+        self._last_status = None
 
     def close(self):
         """Close the persistent keep-alive socket if open."""
@@ -541,7 +598,16 @@ class SyncClient:
                 break
         return buf, eof
 
-    async def _request_json(self, method, path, json_body=None, retries=1):
+    async def _request_json(
+        self,
+        method,
+        path,
+        json_body=None,
+        retries=1,
+        idempotent=True,
+        timeout_sec=None,
+    ):
+        self._last_status = None
         full_path = self.base_path + path
         body_bytes = b""
         headers = [
@@ -558,7 +624,8 @@ class SyncClient:
             headers.append("Content-Length: 0")
 
         req_bytes = ("\r\n".join(headers) + "\r\n\r\n").encode("utf-8") + body_bytes
-        timeout_ms = int(self.timeout_sec * 1000)
+        eff_timeout = self.timeout_sec if timeout_sec is None else timeout_sec
+        timeout_ms = int(eff_timeout * 1000)
 
         async with self._lock:
             for attempt in range(retries + 1):
@@ -580,14 +647,17 @@ class SyncClient:
 
                     if eof and len(buf) == 0:
                         self.close()
-                        if attempt < retries:
+                        if attempt < retries and (idempotent or reused):
                             continue
                         print("Sync err: eof", self.host, self.port, full_path, _wifi_diag())
                         return None
 
                     stage = "parse"
-                    raw_resp = bytes(buf)
-                    status, resp_headers, resp_body = parse_http_response(raw_resp)
+                    if len(buf) > 1024:
+                        gc.collect()
+                    status, resp_headers, resp_body = parse_http_response(buf)
+                    buf = None
+                    self._last_status = status
                     conn_hdr = resp_headers.get("connection", "").lower()
                     has_len = (
                         "content-length" in resp_headers
@@ -605,7 +675,13 @@ class SyncClient:
                 except Exception as exc:
                     self.close()
                     self._addr = None
-                    if attempt < retries:
+                    err = exc.args[0] if getattr(exc, "args", None) else None
+                    can_retry = attempt < retries and (
+                        idempotent
+                        or stage in ("dns", "connect")
+                        or (reused and stage in ("send", "recv") and err in (104, 32, 103))
+                    )
+                    if can_retry:
                         gc.collect()
                         await asyncio.sleep(0.05 if reused else 0.15)
                         continue
@@ -622,12 +698,54 @@ class SyncClient:
             "matrix": {"width": 32, "height": 32},
             "capabilities": ["rgb888_art", "max9814_mic"],
         }
-        return await self._request_json("POST", "/api/devices/register", json_body=payload, retries=1)
+        return await self._request_json(
+            "POST", "/api/devices/register", json_body=payload, retries=1, idempotent=True
+        )
 
     async def fetch_now_playing(self):
         """Poll `GET /api/device/now-playing`."""
-        return await self._request_json("GET", "/api/device/now-playing", retries=1)
+        return await self._request_json("GET", "/api/device/now-playing", retries=1, idempotent=True)
 
     async def send_button(self, action):
-        """Send `POST /api/hardware/button/{action}` (`a`, `b`, `a-long`, `b-long`)."""
-        return await self._request_json("POST", "/api/hardware/button/" + action, retries=1)
+        """Send button action via compact `/api/device/button/{action}` with 404 fallback."""
+        if self._compact_endpoints:
+            resp = await self._request_json(
+                "POST",
+                "/api/device/button/" + action,
+                retries=1,
+                idempotent=False,
+                timeout_sec=3.5,
+            )
+            if resp is not None or self._last_status != 404:
+                return resp
+            self._compact_endpoints = False
+        return await self._request_json(
+            "POST",
+            "/api/hardware/button/" + action,
+            retries=1,
+            idempotent=False,
+            timeout_sec=3.5,
+        )
+
+    async def update_settings(self, patch):
+        """Send idempotent partial update via compact `/api/device/settings` with 404 fallback."""
+        if self._compact_endpoints:
+            resp = await self._request_json(
+                "POST",
+                "/api/device/settings",
+                json_body=patch,
+                retries=2,
+                idempotent=True,
+                timeout_sec=3.5,
+            )
+            if resp is not None or self._last_status != 404:
+                return resp
+            self._compact_endpoints = False
+        return await self._request_json(
+            "POST",
+            "/api/settings",
+            json_body=patch,
+            retries=2,
+            idempotent=True,
+            timeout_sec=3.5,
+        )

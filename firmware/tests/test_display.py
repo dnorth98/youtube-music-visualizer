@@ -261,3 +261,25 @@ def test_speaker_brightness_theme_mode_setup_and_wifi_screens():
     assert any(b > 0 for b in nm_a[22 * 32 * 3 : 27 * 32 * 3])  # "NO MUSIC" text
     assert sum(_px(nm_a, 1, 30)) > 0  # countdown bar lit
     assert nm_a != nm_b  # pulsing slash & brackets animate over time
+
+    # Both "NO ACTIVE" ("NO ACTIVE SPEAKERS") and verbatim status messages ("NO REPLY") render
+    for msg_text in ("NO ACTIVE", "NO REPLY"):
+        msg_buf = bytes(
+            disp.render_frame(
+                base,
+                [0.0] * 16,
+                t_sec=0.2,
+                overlay={
+                    "active": True,
+                    "speaker_name": "",
+                    "is_group": False,
+                    "index": 0,
+                    "total": 0,
+                    "remaining_sec": 1.4,
+                    "duration_sec": 1.5,
+                    "message": msg_text,
+                },
+            )
+        )
+        assert len(msg_buf) == FRAME_BYTE_LEN
+        assert any(b > 0 for b in msg_buf[6 * 32 * 3 : 25 * 32 * 3])

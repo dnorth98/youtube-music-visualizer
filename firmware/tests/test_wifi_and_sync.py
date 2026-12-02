@@ -475,3 +475,380 @@ def test_sync_client_reuses_keepalive_and_reconnects_on_stale_eof(monkeypatch):
     assert _run_coro(client.fetch_now_playing()) == {"ok": True}
     assert stats["connects"] == 2
     assert stats["closes"] == 1
+
+
+def test_skip_fields_and_settings_snapshot_handling():
+    state = DeviceState()
+    state.display_mode = "VISUALIZER_ONLY"
+    state.color_theme = "NEON"
+    state.brightness = 0.65
+
+    # Even without active mark_local_override, skip_fields prevents server poll from reverting mode
+    state.apply_now_playing(
+        {
+            "active": False,
+            "state": "IDLE",
+            "title": "New Title",
+            "display_mode": "PIXEL_ART",
+            "color_theme": "RAINBOW",
+            "brightness": 0.95,
+            "active_speaker_count": 2,
+        },
+        now_ms=10000,
+        skip_fields={"display_mode": "VISUALIZER_ONLY"},
+    )
+    assert state.display_mode == "VISUALIZER_ONLY"
+    assert state.color_theme == "RAINBOW"
+    assert state.brightness == 0.95
+    assert state.active_speaker_count == 2
+
+    # apply_button_snapshot("settings", ...) updates active_speaker_count & returns mode/no_music OSD
+    osd = state.apply_button_snapshot(
+        "settings",
+        {
+            "active_speaker_count": 0,
+            "settings": {"display_mode": "VISUALIZER"},
+            "now_playing": {"active": False, "player_state": "IDLE"},
+            "overlay": {
+                "active": True,
+                "overlay_type": "no_music",
+                "mode": "VISUALIZER",
+                "index": 0,
+                "total": 3,
+                "duration_sec": 3.0,
+                "remaining_sec": 2.8,
+            },
+        },
+        now_ms=12000,
+    )
+    assert state.active_speaker_count == 0
+    assert osd is not None
+    assert osd["kind"] == "no_music"
+    assert osd["expires_ms"] == 14800
+
+
+def test_sync_client_update_settings_retries_but_send_button_does_not_retry_after_send(monkeypatch):
+    from types import SimpleNamespace
+    import json
+
+    sent_payloads = []
+    recv_timeout_mode = {"fail_first": True, "recv_calls": 0}
+
+    class FakeSocket:
+        def __init__(self, *args, **kwargs):
+            self._last_req = b""
+
+        def setblocking(self, flag):
+            pass
+
+        def connect(self, addr):
+            pass
+
+        def send(self, data):
+            self._last_req = data
+            sent_payloads.append(data)
+            return len(data)
+
+        def recv(self, n):
+            recv_timeout_mode["recv_calls"] += 1
+            if recv_timeout_mode["fail_first"] and recv_timeout_mode["recv_calls"] == 1:
+                raise OSError(110, "ETIMEDOUT")
+            body = json.dumps({"settings": {"display_mode": "PIXEL_ART"}}).encode("utf-8")
+            return (
+                b"HTTP/1.1 200 OK\r\nContent-Length: "
+                + str(len(body)).encode("ascii")
+                + b"\r\n\r\n"
+                + body
+            )
+
+        def close(self):
+            pass
+
+    async def _noop_sleep(_):
+        return None
+
+    fake_socket_mod = SimpleNamespace(
+        AF_INET=sync_client.socket.AF_INET,
+        SOCK_STREAM=sync_client.socket.SOCK_STREAM,
+        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.163", 8000))],
+        socket=FakeSocket,
+    )
+    fake_select_mod = SimpleNamespace(
+        select=lambda r, w, x, t=0: (list(r), list(w), []),
+    )
+    monkeypatch.setattr(sync_client, "socket", fake_socket_mod)
+    monkeypatch.setattr(sync_client, "select", fake_select_mod)
+    monkeypatch.setattr(sync_client.asyncio, "sleep", _noop_sleep)
+
+    client = SyncClient("http://192.168.1.163:8000", device_id="i75w-test")
+
+    # Idempotent update_settings retries recv timeout once and succeeds via compact endpoint
+    resp = _run_coro(client.update_settings({"display_mode": "PIXEL_ART"}))
+    assert resp == {"settings": {"display_mode": "PIXEL_ART"}}
+    assert len(sent_payloads) == 2
+    assert b"POST /api/device/settings HTTP/1.1" in sent_payloads[0]
+    assert b'{"display_mode": "PIXEL_ART"}' in sent_payloads[0]
+
+    # Non-idempotent send_button targets /api/device/button/a & does NOT re-send after recv timeout
+    sent_payloads.clear()
+    recv_timeout_mode["fail_first"] = True
+    recv_timeout_mode["recv_calls"] = 0
+    assert _run_coro(client.send_button("a")) is None
+    assert len(sent_payloads) == 1
+    assert b"POST /api/device/button/a HTTP/1.1" in sent_payloads[0]
+
+
+def test_device_state_applies_compact_payloads_and_sync_client_404_fallback_and_econnreset(monkeypatch):
+    from types import SimpleNamespace
+    import json
+
+    state = DeviceState()
+    a_osd = state.apply_button_snapshot(
+        "a",
+        {
+            "active": True,
+            "state": "PLAYING",
+            "title": "Song",
+            "artist": "Band",
+            "album": "LP",
+            "speaker": "Kitchen",
+            "is_group": False,
+            "display_mode": "VISUALIZER",
+            "color_theme": "CYBERPUNK",
+            "pixel_art_scene": "GALAGA",
+            "text_style": "SCROLL",
+            "brightness": 0.65,
+            "active_speaker_count": 2,
+            "palette": [[10, 20, 30], [40, 50, 60], [70, 80, 90]],
+            "overlay": {
+                "active": True,
+                "overlay_type": "speaker",
+                "speaker_name": "Kitchen",
+                "is_group": False,
+                "index": 1,
+                "total": 2,
+                "duration_sec": 3.0,
+                "remaining_sec": 2.9,
+            },
+        },
+        now_ms=1000,
+    )
+    assert a_osd is not None and a_osd["speaker_name"] == "Kitchen"
+    assert state.display_mode == "VISUALIZER"
+    assert state.color_theme == "CYBERPUNK"
+    assert state.active_speaker_count == 2
+    assert state.palette == [[10, 20, 30], [40, 50, 60], [70, 80, 90]]
+
+    s_osd = state.apply_button_snapshot(
+        "settings",
+        {
+            "active": False,
+            "state": "IDLE",
+            "display_mode": "VISUALIZER",
+            "active_speaker_count": 0,
+            "overlay": {
+                "active": True,
+                "overlay_type": "no_music",
+                "mode": "VISUALIZER",
+                "index": 0,
+                "total": 3,
+                "duration_sec": 3.0,
+                "remaining_sec": 2.8,
+            },
+        },
+        now_ms=2000,
+    )
+    assert s_osd is not None and s_osd["kind"] == "no_music"
+    assert state.active_speaker_count == 0
+
+    sent_paths = []
+    behavior = {"reset_once": True}
+
+    class FallbackAndResetSocket:
+        def __init__(self, *args, **kwargs):
+            self._resp = b""
+
+        def setblocking(self, flag):
+            pass
+
+        def connect(self, addr):
+            pass
+
+        def send(self, data):
+            line = data.split(b"\r\n", 1)[0].decode("ascii")
+            path = line.split(" ")[1]
+            sent_paths.append(path)
+            if path.startswith("/api/device/button/") and behavior["reset_once"]:
+                behavior["reset_once"] = False
+                raise OSError(104, "ECONNRESET")
+            if path == "/api/device/settings":
+                body = b'{"detail":"Not Found"}'
+                self._resp = (
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: "
+                    + str(len(body)).encode("ascii")
+                    + b"\r\n\r\n"
+                    + body
+                )
+            else:
+                body = json.dumps({"ok": True, "path": path}).encode("utf-8")
+                self._resp = (
+                    b"HTTP/1.1 200 OK\r\nContent-Length: "
+                    + str(len(body)).encode("ascii")
+                    + b"\r\n\r\n"
+                    + body
+                )
+            return len(data)
+
+        def recv(self, n):
+            out = self._resp
+            self._resp = b""
+            return out
+
+        def close(self):
+            pass
+
+    async def _noop_sleep(_):
+        return None
+
+    fake_socket_mod = SimpleNamespace(
+        AF_INET=sync_client.socket.AF_INET,
+        SOCK_STREAM=sync_client.socket.SOCK_STREAM,
+        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.163", 8000))],
+        socket=FallbackAndResetSocket,
+    )
+    fake_select_mod = SimpleNamespace(
+        select=lambda r, w, x, t=0: (list(r), list(w), []),
+    )
+    monkeypatch.setattr(sync_client, "socket", fake_socket_mod)
+    monkeypatch.setattr(sync_client, "select", fake_select_mod)
+    monkeypatch.setattr(sync_client.asyncio, "sleep", _noop_sleep)
+
+    client = SyncClient("http://192.168.1.163:8000", device_id="i75w-test")
+    # Warm keep-alive socket first, then ECONNRESET on reused send retries once and succeeds
+    assert _run_coro(client.fetch_now_playing()) == {"ok": True, "path": "/api/device/now-playing"}
+    assert _run_coro(client.send_button("a")) == {"ok": True, "path": "/api/device/button/a"}
+    assert sent_paths[-2:] == ["/api/device/button/a", "/api/device/button/a"]
+
+    # On 404 from an older server, update_settings falls back to /api/settings and remembers it
+    sent_paths.clear()
+    assert _run_coro(client.update_settings({"display_mode": "PIXEL_ART"})) == {
+        "ok": True,
+        "path": "/api/settings",
+    }
+    assert sent_paths == ["/api/device/settings", "/api/settings"]
+    assert client._compact_endpoints is False
+    assert _run_coro(client.send_button("b")) == {"ok": True, "path": "/api/hardware/button/b"}
+
+
+def test_matrix_app_coalesces_button_b_and_guards_osd_echo():
+    import main as main_mod
+
+    app = main_mod.MatrixApp.__new__(main_mod.MatrixApp)
+    app.cfg = {"brightness": 0.95}
+    app.config_path = "/tmp/unused.json"
+    app.state = DeviceState()
+    app.speaker_overlay = None
+    app.local_osd = None
+    app.setup_requested = False
+    app._bg_tasks = set()
+    app._button_inflight = 0
+    app._local_overlay_until_ms = None
+    app._pending_settings = {}
+    app._settings_gen = 0
+    app._settings_flushing = False
+    app._button_a_seq = 0
+
+    spawned = []
+    app._spawn = lambda coro: spawned.append(coro) or None
+
+    class FakeClient:
+        def __init__(self):
+            self.patches = []
+            self.fail_next = False
+            self._responses = []
+
+        async def update_settings(self, patch):
+            self.patches.append(dict(patch))
+            if self.fail_next:
+                self.fail_next = False
+                return None
+            if self._responses:
+                val = self._responses.pop(0)
+                return val() if callable(val) else val
+            return {
+                "active_speaker_count": 0,
+                "settings": {"display_mode": patch.get("display_mode", "VISUALIZER")},
+                "now_playing": {"active": False, "player_state": "IDLE"},
+                "overlay": {
+                    "active": True,
+                    "overlay_type": "mode",
+                    "mode": patch.get("display_mode", "VISUALIZER"),
+                    "index": 2,
+                    "total": 3,
+                    "duration_sec": 2.5,
+                    "remaining_sec": 2.5,
+                },
+            }
+
+    app.client = FakeClient()
+
+    # Rapid double press of Button B: VISUALIZER -> VISUALIZER_ONLY -> PIXEL_ART
+    app._handle_button_event("b_short", now_ms=1000)
+    assert app.state.display_mode == "VISUALIZER_ONLY"
+    assert app._pending_settings == {"display_mode": "VISUALIZER_ONLY"}
+    assert app._settings_gen == 1
+
+    app._handle_button_event("b_short", now_ms=1150)
+    assert app.state.display_mode == "PIXEL_ART"
+    assert app._pending_settings == {"display_mode": "PIXEL_ART"}
+    assert app._settings_gen == 2
+    assert len(spawned) == 2
+
+    # When flushing the queued update, it sends PIXEL_ART directly (not two sequential button bumps)
+    for coro in spawned:
+        _run_coro(coro)
+    spawned.clear()
+    assert app.client.patches == [{"display_mode": "PIXEL_ART"}]
+    assert app._pending_settings == {}
+    assert app._button_inflight == 0
+    # Echo guard extends past local OSD expiry to cover server overlay remaining time
+    assert app._local_overlay_until_ms >= 3500
+
+    # If Button B happens during a transient outage, _pending_settings persists until flush succeeds
+    app.client.fail_next = True
+    app._handle_button_event("b_short", now_ms=5000)
+    assert app.state.display_mode == "VISUALIZER"
+    assert app.local_osd["kind"] == "no_music"
+    for coro in spawned:
+        _run_coro(coro)
+    spawned.clear()
+    assert app._pending_settings == {"display_mode": "VISUALIZER"}
+
+    # Stale server poll while _pending_settings is queued does NOT revert display_mode
+    app.state.apply_now_playing(
+        {"active": False, "state": "IDLE", "display_mode": "PIXEL_ART"},
+        now_ms=12000,
+        skip_fields=app._pending_settings,
+    )
+    assert app.state.display_mode == "VISUALIZER"
+
+    # Next flush delivers the queued mode and clears _pending_settings
+    app.client._responses.append(
+        {
+            "active_speaker_count": 0,
+            "settings": {"display_mode": "VISUALIZER"},
+            "now_playing": {"active": False, "player_state": "IDLE"},
+            "overlay": {
+                "active": True,
+                "overlay_type": "no_music",
+                "mode": "VISUALIZER",
+                "index": 0,
+                "total": 3,
+                "duration_sec": 3.0,
+                "remaining_sec": 3.0,
+            },
+        }
+    )
+    _run_coro(app._flush_pending_settings_async())
+    assert app._pending_settings == {}
+    assert app.state.display_mode == "VISUALIZER"

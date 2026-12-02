@@ -383,3 +383,40 @@ def test_selecting_visualizer_with_no_active_speakers_emits_no_music_overlay(mon
         assert b_snap["settings"]["display_mode"] == DisplayMode.VISUALIZER.value
         assert b_snap["overlay"]["overlay_type"] == "no_music"
         assert b_snap["overlay"]["duration_sec"] == 3.0
+
+
+def test_compact_device_endpoints_for_buttons_and_settings():
+    with _make_test_client() as client:
+        # Compact Button A endpoint returns DeviceNowPlayingPayload without bulky speakers list
+        a_resp = client.post("/api/device/button/a")
+        assert a_resp.status_code == 200
+        a_data = a_resp.json()
+        assert "speakers" not in a_data
+        assert a_data["display_mode"] == DisplayMode.VISUALIZER.value
+        assert a_data["active"] is True
+        assert a_data["overlay"]["overlay_type"] == "speaker"
+        assert a_data["overlay"]["speaker_name"] == a_data["speaker"]
+
+        # Compact Button B endpoint cycles VISUALIZER -> VISUALIZER_ONLY
+        b_resp = client.post("/api/device/button/b")
+        assert b_resp.status_code == 200
+        b_data = b_resp.json()
+        assert "speakers" not in b_data
+        assert b_data["display_mode"] == DisplayMode.VISUALIZER_ONLY.value
+        assert b_data["overlay"]["overlay_type"] == "mode"
+        assert b_data["overlay"]["mode"] == DisplayMode.VISUALIZER_ONLY.value
+
+        # Compact settings endpoint applies partial update and returns DeviceNowPlayingPayload
+        s_resp = client.post(
+            "/api/device/settings",
+            json={"display_mode": "PIXEL_ART", "color_theme": "FIRE"},
+        )
+        assert s_resp.status_code == 200
+        s_data = s_resp.json()
+        assert "speakers" not in s_data
+        assert s_data["display_mode"] == DisplayMode.PIXEL_ART.value
+        assert s_data["color_theme"] == ColorTheme.FIRE.value
+
+        # Unknown button action returns 400
+        bad = client.post("/api/device/button/invalid")
+        assert bad.status_code == 400

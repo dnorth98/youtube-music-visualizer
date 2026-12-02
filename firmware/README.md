@@ -29,7 +29,7 @@ The MAX9814 is an **analog** mic. Its `OUT` must go to an ADC-capable pin. On th
 
 ## Onboard & Case Buttons (A & B)
 
-Both the case tactile switches (`GP27` / `GP28`) and the Interstate 75 W's onboard `SW_A` / `SW_B` share these short-press, long-press, and chord actions:
+Both the case tactile switches (`GP27` / `GP19`) and the Interstate 75 W's onboard `SW_A` / `SW_B` share these short-press, long-press, and chord actions:
 
 - **Button A (short press)**: Cycles through currently **active** Google Nest speakers (`PLAYING` / `BUFFERING` / `PAUSED`). Displays a 3.0-second static full-screen speaker selection OSD on the 32×32 matrix, then returns to the pure-black visualizer showing only Track Title, Artist, and spectrum bars.
 - **Button A (long press ~0.8 s)**: Cycles panel brightness (`100%` → `65%` → `35%` → `15%`) with a brief brightness OSD and syncs to the backend.
@@ -45,8 +45,10 @@ The enclosure (`enclosure/`) does **not** reach the Interstate 75 W's onboard A/
 
 | Case button | Header pin | RP2350 GPIO | Wiring |
 | :--- | :--- | :--- | :--- |
-| **A** (upper) | `A1` | `GP27` | switch between pin and `GND` |
-| **B** (lower) | `A2` | `GP28` | switch between pin and `GND` |
+| **A** (upper) | `A1` | `GP27` | switch between `A1` and `⊖` (`GND`) |
+| **B** (lower) | `INT` | `GP19` | switch between `INT` and `⊖` (`GND`) |
+
+> **Finding `GND` on the Interstate 75 W (RP2350):** Pimoroni labels all three ground pads on the side header with **`⊖`** (circle with minus sign — one below `5V`, one between `INT` and `A0`, and one below `SWD`). On the RP2350 board there is no `A2` pad (`GP28` is internally wired to `5V_SENSE`), so Button B uses `INT` (`GP19`).
 
 - Configure both as inputs with **internal pull-ups**. They are **active-low** (pressed = 0).
 - Debounce in software (~20–30 ms).
@@ -56,7 +58,7 @@ The enclosure (`enclosure/`) does **not** reach the Interstate 75 W's onboard A/
 ## Firmware Modules (Pimoroni MicroPython — RP2350)
 
 1. `main.py` — Boot sequence, async render/audio/sync scheduler, button gesture router
-2. `buttons.py` — Software-debounced (`25 ms`) `GP27`/`GP28` + `SW_A`/`SW_B` short/long/chord detector
+2. `buttons.py` — Software-debounced (`25 ms`) `GP27`/`GP19` + `SW_A`/`SW_B` short/long/chord detector
 3. `wifi_provision.py` — `/config.json` flash persistence, Soft-AP `YTM-Matrix-XXXX` captive portal (`192.168.4.1`), and `_ytm-viz._tcp.local.` mDNS discovery
 4. `audio_fft.py` — `GP26` (`ADC0`) sampling, adaptive ~1.25 V DC bias subtraction, Hann-windowed 16-band log FFT + attack/decay & peak hold
 5. `sync_client.py` — Non-blocking `asyncio` HTTP client for `/api/device/now-playing`, `/api/devices/register`, and `/api/hardware/button/*`

@@ -1,6 +1,13 @@
 """Unit tests for debounced Button A/B short-press, long-press, and A+B chord gestures."""
 
-from buttons import ButtonController, CHORD_HOLD_MS, DEBOUNCE_MS, LONG_PRESS_MS
+from buttons import (
+    ButtonController,
+    CHORD_HOLD_MS,
+    DEBOUNCE_MS,
+    LONG_PRESS_MS,
+    PIN_BUTTON_A,
+    PIN_BUTTON_B,
+)
 
 
 class FakeRawButtons:
@@ -10,6 +17,12 @@ class FakeRawButtons:
 
     def read(self):
         return self.a, self.b
+
+
+def test_hardware_gpio_pin_assignments():
+    # PIM727 Interstate 75 W (RP2350): A1=GP27, INT=GP19 (GP28 is internal 5V_SENSE)
+    assert PIN_BUTTON_A == 27
+    assert PIN_BUTTON_B == 19
 
 
 def test_debounce_filters_release_bounce_and_post_release_repress():

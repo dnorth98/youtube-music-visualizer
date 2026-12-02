@@ -53,8 +53,12 @@ class MatrixApp:
         self._fail_streak = 0
         self._registered = False
         self._bg_tasks = set()
-        self._button_inflight = False
+        self._button_inflight = 0
         self._local_overlay_until_ms = None
+        self._pending_settings = {}
+        self._settings_gen = 0
+        self._settings_flushing = False
+        self._button_a_seq = 0
 
     def _spawn(self, coro):
         async def _runner():
@@ -143,8 +147,63 @@ class MatrixApp:
         except ValueError:
             self.client = None
 
+    async def _flush_pending_settings_async(self):
+        if self._settings_flushing or self.client is None or not self._pending_settings:
+            return
+        self._settings_flushing = True
+        self._button_inflight += 1
+        try:
+            while self._pending_settings and not self.setup_requested:
+                gen = self._settings_gen
+                patch = dict(self._pending_settings)
+                snap = await self.client.update_settings(patch)
+                if snap is None:
+                    break
+                if self._settings_gen != gen:
+                    continue
+
+                for k in patch:
+                    self._pending_settings.pop(k, None)
+
+                now_done_ms = ticks_ms()
+                overlay = self.state.apply_button_snapshot("settings", snap, now_ms=now_done_ms)
+                if "display_mode" in patch:
+                    if overlay is not None:
+                        guard_ms = overlay["expires_ms"] + 600
+                        if (
+                            self._local_overlay_until_ms is None
+                            or ticks_diff(guard_ms, self._local_overlay_until_ms) > 0
+                        ):
+                            self._local_overlay_until_ms = guard_ms
+                        if (
+                            self.local_osd is None
+                            or self.local_osd.get("kind") != overlay.get("kind")
+                            or self.local_osd.get("mode") != overlay.get("mode")
+                        ):
+                            self.speaker_overlay = None
+                            self.local_osd = overlay
+                    else:
+                        guard_ms = now_done_ms + 600
+                        if (
+                            self._local_overlay_until_ms is None
+                            or ticks_diff(guard_ms, self._local_overlay_until_ms) > 0
+                        ):
+                            self._local_overlay_until_ms = guard_ms
+
+                if "color_theme" in patch:
+                    guard_ms = now_done_ms + 3100
+                    if (
+                        self._local_overlay_until_ms is None
+                        or ticks_diff(guard_ms, self._local_overlay_until_ms) > 0
+                    ):
+                        self._local_overlay_until_ms = guard_ms
+        finally:
+            self._settings_flushing = False
+            self._button_inflight = max(0, self._button_inflight - 1)
+
     async def _send_button_async(self, action):
-        self._button_inflight = True
+        seq = self._button_a_seq if action == "a" else None
+        self._button_inflight += 1
         try:
             if self.client is None:
                 if action == "a":
@@ -155,15 +214,17 @@ class MatrixApp:
                         "is_group": False,
                         "index": 0,
                         "total": 0,
-                        "duration_sec": 2.0,
-                        "remaining_sec": 2.0,
-                        "expires_ms": now_ms + 2000,
-                        "message": "NO",
+                        "duration_sec": 1.8,
+                        "remaining_sec": 1.8,
+                        "expires_ms": now_ms + 1800,
+                        "message": "NO SERVER",
                     }
-                    self._local_overlay_until_ms = now_ms + 2000
+                    self._local_overlay_until_ms = now_ms + 1800
                 return
 
             snap = await self.client.send_button(action)
+            if action == "a" and seq != self._button_a_seq:
+                return
             if snap is None:
                 if action == "a":
                     now_ms = ticks_ms()
@@ -173,29 +234,34 @@ class MatrixApp:
                         "is_group": False,
                         "index": 0,
                         "total": 0,
-                        "duration_sec": 2.0,
-                        "remaining_sec": 2.0,
-                        "expires_ms": now_ms + 2000,
-                        "message": "OFFLINE",
+                        "duration_sec": 1.5,
+                        "remaining_sec": 1.5,
+                        "expires_ms": now_ms + 1500,
+                        "message": "NO REPLY",
                     }
-                    self._local_overlay_until_ms = now_ms + 2000
+                    self._local_overlay_until_ms = now_ms + 1500
                 return
 
-            overlay = self.state.apply_button_snapshot(action, snap)
+            now_done_ms = ticks_ms()
+            overlay = self.state.apply_button_snapshot(action, snap, now_ms=now_done_ms)
             if action == "a" and overlay is not None:
                 self.local_osd = None
                 self.speaker_overlay = overlay
-                self._local_overlay_until_ms = overlay.get("expires_ms")
+                guard_ms = overlay.get("expires_ms", now_done_ms + 2000) + 600
+                self._local_overlay_until_ms = guard_ms
+                if not overlay.get("message"):
+                    self._pending_settings.pop("display_mode", None)
             elif action == "b" and overlay is not None:
                 if self.local_osd is None or self.local_osd.get("kind") != overlay.get("kind"):
                     self.speaker_overlay = None
                     self.local_osd = overlay
                     self._local_overlay_until_ms = overlay.get("expires_ms")
         finally:
-            self._button_inflight = False
+            self._button_inflight = max(0, self._button_inflight - 1)
 
     def _handle_button_event(self, ev, now_ms):
         if ev == "a_short":
+            self._button_a_seq += 1
             self.local_osd = None
             self.speaker_overlay = {
                 "active": True,
@@ -213,7 +279,9 @@ class MatrixApp:
         elif ev == "a_long":
             next_brt = next_brightness_level(self.state.brightness)
             self.state.brightness = next_brt
-            self.state.mark_local_override("brightness", 2000, now_ms)
+            self.state.mark_local_override("brightness", 6000, now_ms)
+            self._pending_settings["brightness"] = next_brt
+            self._settings_gen += 1
             self.cfg["brightness"] = next_brt
             save_config(self.cfg, self.config_path)
             self.speaker_overlay = None
@@ -225,11 +293,13 @@ class MatrixApp:
                 "expires_ms": now_ms + 1800,
             }
             self._local_overlay_until_ms = now_ms + 1800
-            self._spawn(self._send_button_async("a-long"))
+            self._spawn(self._flush_pending_settings_async())
         elif ev == "b_short":
             next_mode, next_idx = next_display_mode(self.state.display_mode)
             self.state.display_mode = next_mode
-            self.state.mark_local_override("display_mode", 2500, now_ms)
+            self.state.mark_local_override("display_mode", 6000, now_ms)
+            self._pending_settings["display_mode"] = next_mode
+            self._settings_gen += 1
             self.speaker_overlay = None
             if (
                 next_mode == "VISUALIZER"
@@ -257,11 +327,13 @@ class MatrixApp:
                     "expires_ms": now_ms + 2500,
                 }
                 self._local_overlay_until_ms = now_ms + 2500
-            self._spawn(self._send_button_async("b"))
+            self._spawn(self._flush_pending_settings_async())
         elif ev == "b_long":
             next_theme = next_color_theme(self.state.color_theme)
             self.state.color_theme = next_theme
-            self.state.mark_local_override("color_theme", 2000, now_ms)
+            self.state.mark_local_override("color_theme", 6000, now_ms)
+            self._pending_settings["color_theme"] = next_theme
+            self._settings_gen += 1
             self.speaker_overlay = None
             self.local_osd = {
                 "kind": "theme",
@@ -272,7 +344,7 @@ class MatrixApp:
                 "expires_ms": now_ms + 1800,
             }
             self._local_overlay_until_ms = now_ms + 1800
-            self._spawn(self._send_button_async("b-long"))
+            self._spawn(self._flush_pending_settings_async())
         elif ev == "ab_chord":
             self.setup_requested = True
 
@@ -365,7 +437,7 @@ class MatrixApp:
                 await asyncio.sleep(POLL_INTERVAL_SEC)
                 continue
 
-            if self._button_inflight:
+            if self._button_inflight > 0:
                 await asyncio.sleep(0.05)
                 continue
 
@@ -375,14 +447,21 @@ class MatrixApp:
                     self._registered = True
                     self.state.apply_registration(reg)
 
+            if self._pending_settings and not self._settings_flushing:
+                await self._flush_pending_settings_async()
+
             gc.collect()
             payload = await self.client.fetch_now_playing()
             if payload is not None:
                 self._fail_streak = 0
                 prev_sig = self.state.track_signature()
                 now_poll_ms = ticks_ms()
-                if not self._button_inflight:
-                    self.state.apply_now_playing(payload, now_ms=now_poll_ms)
+                if self._button_inflight == 0:
+                    self.state.apply_now_playing(
+                        payload,
+                        now_ms=now_poll_ms,
+                        skip_fields=self._pending_settings,
+                    )
                     local_active = (
                         self._local_overlay_until_ms is not None
                         and ticks_diff(self._local_overlay_until_ms, now_poll_ms) > 0
