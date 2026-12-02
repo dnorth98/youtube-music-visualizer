@@ -6,6 +6,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import os
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -73,7 +74,16 @@ NO_MUSIC_TOTAL_SEC = 4.3
 
 
 def _resolve_emulator_dir() -> Path:
-    return Path(__file__).resolve().parents[3] / "emulator"
+    override = os.environ.get("YTM_VIZ_EMULATOR_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    repo_path = Path(__file__).resolve().parents[3] / "emulator"
+    if repo_path.exists():
+        return repo_path
+    cwd_path = Path.cwd() / "emulator"
+    if cwd_path.exists():
+        return cwd_path
+    return repo_path
 
 
 class VisualizerController:

@@ -1,0 +1,12 @@
+services:
+  ytm-visualizer:
+    image: ghcr.io/dnorth98/youtube-music-visualizer:latest
+    container_name: ytm-visualizer
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - TZ=America/New_York
+      - YTM_VIZ_PORT=8000
+      - YTM_VIZ_CONFIG=/config/config.json
+    volumes:
+      - ./config:/config

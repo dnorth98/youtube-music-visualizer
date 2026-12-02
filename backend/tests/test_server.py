@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from ytm_visualizer.models import ColorTheme, DisplayMode, PixelArtScene, SourceMode, TextStyle
 from ytm_visualizer.renderer import FRAME_BYTE_LEN
-from ytm_visualizer.server import create_app
+from ytm_visualizer.server import _resolve_emulator_dir, create_app
 
 
 def _make_test_client() -> TestClient:
@@ -443,3 +443,10 @@ def test_compact_device_endpoints_for_buttons_and_settings():
         # Unknown button action returns 400
         bad = client.post("/api/device/button/invalid")
         assert bad.status_code == 400
+
+
+def test_resolve_emulator_dir_honors_env_override(monkeypatch, tmp_path):
+    custom_dir = tmp_path / "custom-emulator"
+    custom_dir.mkdir()
+    monkeypatch.setenv("YTM_VIZ_EMULATOR_DIR", str(custom_dir))
+    assert _resolve_emulator_dir() == custom_dir
