@@ -5,26 +5,27 @@
 //   - Pushes straight in from the OUTSIDE of the case (teardrop ridge UP /
 //     toward the rear cover) until the split spring barbs click open behind
 //     the 9.0 mm inner wall.
-//   - Disassembly: remove rear cover + switch, pinch barb tips 0.8 mm together
+//   - Disassembly: remove rear cover + switch, pinch barb tips together
 //     with tweezers, and slide the button straight back out the outside.
 //   - Prints flat on its side (Z_print = 0) so perimeter loops run continuously
 //     along both spring arms — zero supports, zero weak layer lines.
 //
 // Kit includes 6 buttons:
-//   - Standard (barb_w = 6.50 mm, 0.50 mm catch/side): 2 x A (1 dot), 2 x B (2 dots)
-//   - Snug     (barb_w = 6.80 mm, 0.65 mm catch/side): 1 x A, 1 x B (back row,
-//     use if your wall holes printed slightly oversized)
+//   - Tight      (shaft_d = 5.20 mm, barb_w = 6.60 mm): Front row (2 x A, 2 x B)
+//                0.15 mm/side precision glide in Ø5.50 mm bore + outer bearing collar
+//   - Ultra-Snug (shaft_d = 5.32 mm, barb_w = 6.75 mm): Back row  (1 x A, 1 x B)
+//                0.09 mm/side zero-wiggle fit if holes printed slightly loose
 // ============================================================================
 
 include <config.scad>
 
-snap_shaft_d    = 4.90;     // 0.30 mm radial glide clearance in Ø5.50 mm bore
-snap_spine_z    = 3.35;     // Anti-rotation teardrop apex (< 3.89 mm shell bore)
-snap_flat_z     = -2.15;    // 0.30 mm flat chord on bottom for bed adhesion
-snap_slot_w     = 1.70;     // Central compliant split slot (Y = +-0.85 mm)
-snap_arm_out_y  = 2.20;     // Outer Y of spring arms in flex zone -> 1.35 mm arm width
-snap_arm_len    = 9.0;      // X = -1.0 .. +8.0 (root at X = +8.0)
-snap_barb_z_top = 0.85;     // Upper Z of hook barb ear (fits Ø5.50 bore when pinched)
+snap_shaft_d_default = 5.20; // Default 0.15 mm/side glide clearance in Ø5.50 mm bore
+snap_spine_z    = 3.65;      // Anti-rotation teardrop apex (< 3.89 mm shell bore)
+snap_flat_z     = -2.42;     // Clean flat chord (~1.9 mm wide) for bed adhesion without gaps
+snap_slot_w     = 1.80;      // Central compliant split slot (Y = +-0.90 mm)
+snap_arm_out_y  = 2.38;      // Outer Y of spring arms in flex zone -> 1.48 mm arm width
+snap_arm_len    = 7.5;       // X = -1.0 .. +6.5 (leaves X = +6.5..+9.0 as full bearing collar)
+snap_barb_z_top = 0.85;      // Upper Z of hook barb ear (fits Ø5.50 bore when pinched)
 
 // Assembly-oriented module:
 //   X = 0      : inner wall face (X = 105.0 pre-mirror)
@@ -32,7 +33,7 @@ snap_barb_z_top = 0.85;     // Upper Z of hook barb ear (fits Ø5.50 bore when p
 //   X = +10.5  : outer rounded finger dome (1.50 mm proud of X = 114.0 wall)
 //   Y          : flex/barb axis (pocket width)
 //   +Z         : UP toward rear cover (teardrop anti-rotation ridge)
-module side_button_snap(dots = 1, barb_w = 6.50) {
+module side_button_snap(dots = 1, barb_w = 6.60, shaft_d = snap_shaft_d_default) {
     out_x  = (side_wall_out_x - side_wall_in_x) + side_cap_proud; // 10.5 mm
     in_x   = 1.0;                                                  // 1.0 mm inward reach
     edge_r = 1.0;
@@ -40,15 +41,15 @@ module side_button_snap(dots = 1, barb_w = 6.50) {
 
     difference() {
         union() {
-            // 1. Main Ø4.90 shaft + rounded outer dome (X = -in_x .. +out_x)
+            // 1. Main shaft + rounded outer dome (X = -in_x .. +out_x)
             hull() {
                 translate([-in_x, 0, 0])
                     rotate([0, 90, 0])
-                        cylinder(d = snap_shaft_d, h = in_x + out_x - edge_r, $fn = 40);
+                        cylinder(d = shaft_d, h = in_x + out_x - edge_r, $fn = 40);
                 translate([out_x - edge_r, 0, 0])
                     rotate([0, 90, 0])
                         rotate_extrude($fn = 40)
-                            translate([snap_shaft_d / 2 - edge_r, 0])
+                            translate([shaft_d / 2 - edge_r, 0])
                                 circle(r = edge_r, $fn = 20);
             }
 
@@ -57,7 +58,7 @@ module side_button_snap(dots = 1, barb_w = 6.50) {
                 rotate([0, 90, 0])
                     linear_extrude(height = 8.5)
                         hull() {
-                            circle(d = snap_shaft_d, $fn = 36);
+                            circle(d = shaft_d, $fn = 36);
                             translate([-snap_spine_z + 0.25, 0])
                                 circle(r = 0.25, $fn = 12);
                         }
@@ -71,7 +72,7 @@ module side_button_snap(dots = 1, barb_w = 6.50) {
                     // Catch shoulder at X = 0.0, Y = sy * barb_y, Z = -0.85 .. +0.85
                     translate([-0.08, sy * (barb_y - 0.08), -snap_barb_z_top])
                         cylinder(r = 0.08, h = 2 * snap_barb_z_top, $fn = 12);
-                    // Lead-in ramp tip at X = -in_x, Y = sy * (snap_arm_out_y - 0.05)
+                    // Lead-in ramp tip at X = -in_x, Y = sy * (snap_arm_out_y - 0.15)
                     translate([-in_x, sy * (snap_arm_out_y - 0.15), -snap_barb_z_top])
                         cube([0.1, 0.1, 2 * snap_barb_z_top]);
                 }
@@ -90,14 +91,15 @@ module side_button_snap(dots = 1, barb_w = 6.50) {
             }
         }
 
-        // Trim arm outer Y to +-2.20 mm along flex zone (X = +0.01 .. +8.0) so barbs
-        // have crisp 90-deg catch shoulders at X = 0 and arms clear the Ø5.50 wall bore.
+        // Trim arm outer Y to +-2.38 mm along flex zone (X = +0.01 .. +6.5) so barbs
+        // have crisp 90-deg catch shoulders at X = 0 while leaving X = +6.5..+9.0 as a
+        // full-diameter bearing collar inside the outer shell wall.
         for (sy = [-1, 1]) {
             translate([0.01, sy > 0 ? snap_arm_out_y : -6.0, -5.0])
                 cube([snap_arm_len - 1.01, 6.0 - snap_arm_out_y, 10.0]);
         }
 
-        // Central compliant split slot (X = -1.2 .. +8.0) with rounded stress-relief root
+        // Central compliant split slot (X = -1.2 .. +6.5) with rounded stress-relief root
         hull() {
             translate([-in_x - 0.2, 0, 0])
                 cube([0.1, snap_slot_w, 12.0], center = true);
@@ -111,21 +113,21 @@ module side_button_snap(dots = 1, barb_w = 6.50) {
     }
 }
 
-module side_button_print(dots = 1, barb_w = 6.50) {
+module side_button_print(dots = 1, barb_w = 6.60, shaft_d = snap_shaft_d_default) {
     translate([0, 0, -snap_flat_z])
-        side_button_snap(dots, barb_w);
+        side_button_snap(dots, barb_w, shaft_d);
 }
 
 module button_caps_kit() {
-    // Front row (Y = +10): Standard 6.50 mm snap width (2 x A, 2 x B)
-    translate([-18.0,  10.0, 0]) side_button_print(1, 6.50);
-    translate([ -2.0,  10.0, 0]) side_button_print(1, 6.50);
-    translate([ 14.0,  10.0, 0]) side_button_print(2, 6.50);
-    translate([ 30.0,  10.0, 0]) side_button_print(2, 6.50);
+    // Front row (Y = +10): Tight 5.20 mm shaft / 6.60 mm snap width (2 x A, 2 x B)
+    translate([-18.0,  10.0, 0]) side_button_print(1, 6.60, 5.20);
+    translate([ -2.0,  10.0, 0]) side_button_print(1, 6.60, 5.20);
+    translate([ 14.0,  10.0, 0]) side_button_print(2, 6.60, 5.20);
+    translate([ 30.0,  10.0, 0]) side_button_print(2, 6.60, 5.20);
 
-    // Back row (Y = -6): Snug 6.80 mm snap width (1 x A, 1 x B)
-    translate([ -2.0,  -6.0, 0]) side_button_print(1, 6.80);
-    translate([ 14.0,  -6.0, 0]) side_button_print(2, 6.80);
+    // Back row (Y = -6): Ultra-Snug 5.32 mm shaft / 6.75 mm snap width (1 x A, 1 x B)
+    translate([ -2.0,  -6.0, 0]) side_button_print(1, 6.75, 5.32);
+    translate([ 14.0,  -6.0, 0]) side_button_print(2, 6.75, 5.32);
 }
 
 button_caps_kit();
