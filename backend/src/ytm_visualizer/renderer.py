@@ -661,7 +661,7 @@ class MatrixRenderer:
                 c.fill_rect(start_x + i * 3, 2, 2, 2, dot_col)
 
             self._draw_mode_icon_no_music(t_sec)
-            c.draw_centered_text("NO MUSIC", 22, (255, 255, 255))
+            c.draw_centered_text("IDLE", 22, (255, 255, 255))
             phase2_dur = max(0.5, dur - NO_MUSIC_INTRO_SEC) if dur > 3.2 else dur
             self._draw_countdown_bar(rem, phase2_dur, cyan)
             return

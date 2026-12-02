@@ -744,7 +744,7 @@ class MatrixDisplay:
         c.set_pixel(Zx + 1, Zy + 2, Z_col)
         c.fill_rect(Zx, Zy + 3, 4, 1, Z_col)
 
-        c.draw_centered_text("NO MUSIC", 22, (255, 255, 255))
+        c.draw_centered_text("IDLE", 22, (255, 255, 255))
         phase2_dur = max(0.5, dur - 1.6) if dur > 3.2 else dur
         self._draw_countdown_bar(rem, phase2_dur, cyan)
 
