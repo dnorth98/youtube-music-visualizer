@@ -2,6 +2,8 @@
 
 Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest** speaker info on a **Synology NAS (DSM 7 Container Manager / Docker)**, **Raspberry Pi 5**, or Windows/macOS dev machine, controlling and previewing it via a mobile-first **PWA Web UI & 32×32 LED Matrix Emulator**, and driving a real **Adafruit 32×32 RGB LED Matrix** with a **Pimoroni Interstate 75 W (RP2350)** + **MAX9814** microphone amplifier inside a glue-free 3D-printed enclosure.
 
+![YTM Matrix Web UI & 32×32 LED Matrix Emulator](docs/images/ui-dashboard.jpg)
+
 ## Hardware Target
 
 - **Display**: Adafruit 32×32 RGB LED Matrix Panel (HUB75, 1/16 scan)
@@ -39,6 +41,7 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
 │   │   └── server.py         # FastAPI REST endpoints + `/api/device/*` + 25 FPS WS emulator stream
 │   └── tests/                # Backend unit & API integration tests
 ├── docs/
+│   ├── images/               # Web UI, 8-bit art gallery & settings screenshots
 │   └── protocol.md           # Backend <-> Interstate 75 W Wi-Fi provisioning & API protocol
 ├── emulator/
 │   ├── index.html            # Mobile-first PWA controller + collapsible 32x32 LED matrix preview
@@ -94,6 +97,12 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
 - **Mobile-First PWA Web UI & Emulator**:
   - Installable as a phone home-screen app, with collapsible 32×32 LED matrix preview, active Nest speaker picker, passive **Rescan** (reads receiver status without ever launching Cast apps or disturbing TVs/displays), 4-pack **8-Bit Art** selector + 3×3 live preview gallery, and MAX9814 mic sensitivity slider.
 
+### Web UI & 8-Bit Art Gallery
+
+| 8-Bit Art Gallery — Classic | 8-Bit Art Gallery — Sci-Fi | Display & Hardware Settings |
+| :---: | :---: | :---: |
+| ![8-Bit Art Gallery — Classic Pack](docs/images/ui-art-classic.png) | ![8-Bit Art Gallery — Sci-Fi Pack](docs/images/ui-art-scifi.png) | ![Settings Drawer](docs/images/ui-settings.png) |
+
 ## 3D-Printed Enclosure & Assembly
 
 Everything needed to print and assemble the glue-free Neo-Retro desktop enclosure (designed for **Bambu Lab P2S**) lives in [`enclosure/`](enclosure/):
@@ -101,6 +110,10 @@ Everything needed to print and assemble the glue-free Neo-Retro desktop enclosur
 - **[Illustrated Step-by-Step Assembly Guide](enclosure/ASSEMBLY.md)** — BOM, wiring table, and visual step-by-step instructions
 - **[Enclosure Print Guide & OpenSCAD Files](enclosure/README.md)** — STL breakdown, filament colours, and parametric CAD sources
 - **[Bambu Studio Print Projects](enclosure/3d-printer/)** — pre-sliced `.3mf` files ([`Visualizer Case.3mf`](enclosure/3d-printer/Visualizer%20Case.3mf) and [`Visualizer - Diffusers.3mf`](enclosure/3d-printer/Visualizer%20-%20Diffusers.3mf))
+
+| Front 3/4 View | Exploded Assembly |
+| :---: | :---: |
+| ![Neo-Retro Hi-Fi Enclosure Front 3/4 View](enclosure/images/cad_front_34.png) | ![Exploded Assembly View](enclosure/images/cad_exploded.png) |
 
 ---
 
