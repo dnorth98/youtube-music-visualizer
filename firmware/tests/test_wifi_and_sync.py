@@ -72,7 +72,7 @@ def test_url_form_decoding_and_portal_html(tmp_path):
     # Plain string list compatibility + Option A Matrix Studio UI assertions
     html = render_setup_html(
         "YTM-Matrix-1A2B",
-        {"ssid": "Net", "backend_url": "http://192.168.1.163:8000", "rotation": 90},
+        {"ssid": "Net", "backend_url": "http://192.168.1.50:8000", "rotation": 90},
         networks=["Net", "Guest"],
     )
     assert len(html.encode("utf-8")) < 6144
@@ -80,7 +80,7 @@ def test_url_form_decoding_and_portal_html(tmp_path):
     assert "AP: <b>YTM-Matrix-1A2B</b>" in html
     assert "Visualizer Server URL" in html
     assert "name='backend_url' type='text' required" in html
-    assert "http://192.168.1.163:8000" in html
+    assert "http://192.168.1.50:8000" in html
     assert "pi 5" not in html.lower()
     assert "mdns" not in html.lower()
     assert "data-s=\"Guest\"" in html
@@ -113,7 +113,7 @@ def test_url_form_decoding_and_portal_html(tmp_path):
         {
             "ssid": "HomeWiFi",
             "password": "secret",
-            "backend_url": "http://192.168.1.163:8000/",
+            "backend_url": "http://192.168.1.50:8000/",
             "device_name": "Living Room",
             "rotation": "270",
         },
@@ -123,9 +123,9 @@ def test_url_form_decoding_and_portal_html(tmp_path):
     )
     assert ok2 is True
     assert status2 == 200
-    assert saved2["backend_url"] == "http://192.168.1.163:8000"
+    assert saved2["backend_url"] == "http://192.168.1.50:8000"
     assert saved2["rotation"] == 270
-    assert load_config(str(cfg_file))["backend_url"] == "http://192.168.1.163:8000"
+    assert load_config(str(cfg_file))["backend_url"] == "http://192.168.1.50:8000"
 
 
 def test_captive_dns_response_points_to_ap_ip():
@@ -163,8 +163,8 @@ def test_mdns_ptr_query_and_compressed_response_parsing():
 
 
 def test_http_url_and_response_parsing():
-    assert normalize_backend_url("192.168.1.163:8000/") == "http://192.168.1.163:8000"
-    assert normalize_backend_url("  http://192.168.1.163:8000/ ") == "http://192.168.1.163:8000"
+    assert normalize_backend_url("192.168.1.50:8000/") == "http://192.168.1.50:8000"
+    assert normalize_backend_url("  http://192.168.1.50:8000/ ") == "http://192.168.1.50:8000"
     assert normalize_backend_url("") == ""
 
     assert parse_http_url("http://192.168.1.50:8000/") == ("192.168.1.50", 8000, "")
@@ -397,7 +397,7 @@ def test_sync_client_retries_transient_timeout(monkeypatch):
     fake_socket_mod = SimpleNamespace(
         AF_INET=sync_client.socket.AF_INET,
         SOCK_STREAM=sync_client.socket.SOCK_STREAM,
-        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.163", 8000))],
+        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.50", 8000))],
         socket=FakeSocket,
     )
     fake_select_mod = SimpleNamespace(
@@ -407,7 +407,7 @@ def test_sync_client_retries_transient_timeout(monkeypatch):
     monkeypatch.setattr(sync_client, "select", fake_select_mod)
     monkeypatch.setattr(sync_client.asyncio, "sleep", _noop_sleep)
 
-    client = SyncClient("http://192.168.1.163:8000", device_id="i75w-test")
+    client = SyncClient("http://192.168.1.50:8000", device_id="i75w-test")
     resp = _run_coro(client.send_button("a"))
 
     assert resp == {"ok": True}
@@ -455,7 +455,7 @@ def test_sync_client_reuses_keepalive_and_reconnects_on_stale_eof(monkeypatch):
     fake_socket_mod = SimpleNamespace(
         AF_INET=sync_client.socket.AF_INET,
         SOCK_STREAM=sync_client.socket.SOCK_STREAM,
-        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.163", 8000))],
+        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.50", 8000))],
         socket=KeepAliveFakeSocket,
     )
     fake_select_mod = SimpleNamespace(
@@ -465,7 +465,7 @@ def test_sync_client_reuses_keepalive_and_reconnects_on_stale_eof(monkeypatch):
     monkeypatch.setattr(sync_client, "select", fake_select_mod)
     monkeypatch.setattr(sync_client.asyncio, "sleep", _noop_sleep)
 
-    client = SyncClient("http://192.168.1.163:8000", device_id="i75w-test")
+    client = SyncClient("http://192.168.1.50:8000", device_id="i75w-test")
     assert _run_coro(client.fetch_now_playing()) == {"ok": True}
     assert _run_coro(client.send_button("a")) == {"ok": True}
     assert stats["connects"] == 1  # single persistent socket reused
@@ -570,7 +570,7 @@ def test_sync_client_update_settings_retries_but_send_button_does_not_retry_afte
     fake_socket_mod = SimpleNamespace(
         AF_INET=sync_client.socket.AF_INET,
         SOCK_STREAM=sync_client.socket.SOCK_STREAM,
-        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.163", 8000))],
+        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.50", 8000))],
         socket=FakeSocket,
     )
     fake_select_mod = SimpleNamespace(
@@ -580,7 +580,7 @@ def test_sync_client_update_settings_retries_but_send_button_does_not_retry_afte
     monkeypatch.setattr(sync_client, "select", fake_select_mod)
     monkeypatch.setattr(sync_client.asyncio, "sleep", _noop_sleep)
 
-    client = SyncClient("http://192.168.1.163:8000", device_id="i75w-test")
+    client = SyncClient("http://192.168.1.50:8000", device_id="i75w-test")
 
     # Idempotent update_settings retries recv timeout once and succeeds via compact endpoint
     resp = _run_coro(client.update_settings({"display_mode": "PIXEL_ART"}))
@@ -713,7 +713,7 @@ def test_device_state_applies_compact_payloads_and_sync_client_404_fallback_and_
     fake_socket_mod = SimpleNamespace(
         AF_INET=sync_client.socket.AF_INET,
         SOCK_STREAM=sync_client.socket.SOCK_STREAM,
-        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.163", 8000))],
+        getaddrinfo=lambda h, p: [(None, None, None, None, ("192.168.1.50", 8000))],
         socket=FallbackAndResetSocket,
     )
     fake_select_mod = SimpleNamespace(
@@ -723,7 +723,7 @@ def test_device_state_applies_compact_payloads_and_sync_client_404_fallback_and_
     monkeypatch.setattr(sync_client, "select", fake_select_mod)
     monkeypatch.setattr(sync_client.asyncio, "sleep", _noop_sleep)
 
-    client = SyncClient("http://192.168.1.163:8000", device_id="i75w-test")
+    client = SyncClient("http://192.168.1.50:8000", device_id="i75w-test")
     # Warm keep-alive socket first, then ECONNRESET on reused send retries once and succeeds
     assert _run_coro(client.fetch_now_playing()) == {"ok": True, "path": "/api/device/now-playing"}
     assert _run_coro(client.send_button("a")) == {"ok": True, "path": "/api/device/button/a"}
@@ -1041,7 +1041,7 @@ def test_main_light_config_wifi_provision_unload_and_reuse(monkeypatch, tmp_path
             {
                 "ssid": "HomeWiFi",
                 "password": "secret",
-                "backend_url": "http://192.168.1.163:8000",
+                "backend_url": "http://192.168.1.50:8000",
                 "device_name": "YTM Matrix",
                 "brightness": 0.65,
                 "rotation": 90,
@@ -1060,7 +1060,7 @@ def test_main_light_config_wifi_provision_unload_and_reuse(monkeypatch, tmp_path
         app.cfg = {
             "ssid": "HomeWiFi",
             "password": "secret",
-            "backend_url": "http://192.168.1.163:8000",
+            "backend_url": "http://192.168.1.50:8000",
             "device_name": "YTM Matrix",
             "force_setup": False,
         }
@@ -1086,7 +1086,7 @@ def test_main_light_config_wifi_provision_unload_and_reuse(monkeypatch, tmp_path
         assert app.ip_addr == "192.168.1.240"
         assert prior.closed is True
         assert isinstance(app.client, SyncClient)
-        assert app.client.backend_url == "http://192.168.1.163:8000"
+        assert app.client.backend_url == "http://192.168.1.50:8000"
         assert "wifi_provision" not in sys.modules
 
         # _resolve_backend closes the active client if backend_url becomes empty

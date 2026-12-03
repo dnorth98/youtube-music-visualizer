@@ -285,8 +285,8 @@ def render_setup_html(ap_ssid, config, networks=None, message=""):
         "<button type='button' class='tog' onclick='togPw(this)'>Show</button></div>"
         "<label for='backend_url'>Visualizer Server URL</label>"
         "<input id='backend_url' name='backend_url' type='text' required value='" + backend_val + "' "
-        "placeholder='http://192.168.1.163:8000'>"
-        "<div class='hint'>e.g. http://192.168.1.163:8000</div>"
+        "placeholder='http://192.168.1.50:8000'>"
+        "<div class='hint'>e.g. http://192.168.1.50:8000</div>"
         "<details><summary>Display Options</summary>"
         "<label for='device_name'>Display Name</label>"
         "<input id='device_name' name='device_name' type='text' value='" + name_val + "'>"
@@ -332,7 +332,7 @@ def handle_setup_post(form, cfg, ap_ssid, networks=None, config_path=DEFAULT_CON
         elif not ssid:
             err = "Please enter a Wi-Fi Network Name (SSID)."
         else:
-            err = "Please enter the Visualizer Server URL (e.g. http://192.168.1.163:8000)."
+            err = "Please enter the Visualizer Server URL (e.g. http://192.168.1.50:8000)."
         err_html = render_setup_html(ap_ssid, draft_cfg, networks=networks, message=err)
         return False, 400, err_html, None
 

@@ -170,37 +170,19 @@ Optional environment variable overrides (`YTM_VIZ_*`):
 
 A multi-arch container image (`linux/amd64` + `linux/arm64`) is built automatically by GitHub Actions ([`.github/workflows/docker.yml`](.github/workflows/docker.yml)) whenever backend/emulator changes land on `main` and published to GitHub Container Registry (`ghcr.io/dnorth98/youtube-music-visualizer:latest`).
 
+The prebuilt image is public on GHCR, so **no GitHub account or login token is required** to pull it. *(If you fork this repo privately, create a `read:packages` PAT and run `sudo docker login ghcr.io` on your NAS first.)*
+
 ### Prerequisites
 - Install **Container Manager** from DSM **Package Center** (this automatically creates the `/docker` shared folder). **Git Server is not required.**
 
-### 1. Verify the GitHub Actions Build
-In your GitHub repository → **Actions**, confirm **Build & Publish Docker Image (GHCR)** finished with a green checkmark on `main`.
-
-### 2. Create a Read-Only GitHub Token
-1. Go to GitHub → **Settings → Developer settings → Personal access tokens → Tokens (classic)**.
-2. Click **Generate new token (classic)**.
-3. Give it a name (e.g. `synology-ghcr-read`), choose an expiration, and check **only** the **`read:packages`** scope (do **not** grant `repo` or `write:packages`).
-4. Click **Generate token** and copy the token (`ghp_...`).
-
-### 3. Log Synology into `ghcr.io` via SSH (One-Time)
-> **Why SSH instead of the Registry GUI?** Container Manager **Projects** run `docker compose` as `root` and read credentials from `/root/.docker/config.json`. Adding `ghcr.io` in DSM's Registry GUI alone often fails with `Head "https://ghcr.io/v2/.../manifests/latest": denied` for private GHCR packages.
-
-1. In DSM, open **Control Panel → Terminal & SNMP**, check **Enable SSH service**, and click **Apply**.
-2. SSH into your Synology as your admin user and run:
-   ```bash
-   sudo docker login ghcr.io -u dnorth98
-   ```
-3. When prompted for the password, paste your **`read:packages`** token. You should see `Login Succeeded`.
-4. *(Optional)* You can disable SSH again in Control Panel once logged in; the credential stays saved in `/root/.docker/config.json`.
-
-### 4. Create the Folder Structure
+### 1. Create the Folder Structure
 In DSM **File Station**, open the **`docker`** shared folder and create:
 ```text
 /docker/ytm-visualizer/config
 ```
 *(Full disk path: `/volume1/docker/ytm-visualizer/config` — stores persistent `config.json` settings across container updates.)*
 
-### 5. Create the Container Manager Project
+### 2. Create the Container Manager Project
 1. Open **DSM Main Menu → Container Manager → Project → Create**.
 2. Fill in the Project settings:
    - **Project name**: `ytm-visualizer`
@@ -224,7 +206,7 @@ In DSM **File Station**, open the **`docker`** shared folder and create:
 3. Click **Next**. On **Web portal settings**, leave **Set up web portal via Web Station** **unchecked** and click **Next → Done**.
    > `network_mode: host` is required so `pychromecast` can receive LAN multicast mDNS from your Google Nest speakers, and it binds port `8000` directly on your NAS IP. If port `8000` is already used by another service, change `YTM_VIZ_PORT` in `docker-compose.yml`.
 
-### 6. Verify & Point Your Interstate 75 W Panel
+### 3. Verify & Point Your Interstate 75 W Panel
 1. Open `http://<synology-ip>:8000` in your browser and confirm your Google Nest speakers show up under **Nest Speakers** (tap **Rescan** if needed).
 2. On the Interstate 75 W, hold **Button A + B** (~3 s) to open the setup portal and set **Visualizer Server URL** to `http://<synology-ip>:8000`.
 3. *(Optional, if migrating from a Raspberry Pi)* Stop the old Pi service:
@@ -232,8 +214,8 @@ In DSM **File Station**, open the **`docker`** shared folder and create:
    sudo systemctl disable --now ytm-visualizer
    ```
 
-### 7. Updating the Synology Container Later
-Because private `ghcr.io` images do **not** show an **Update** button in DSM's **Image** tab and Container Manager **Projects** don't expose a one-click pull button unless `pull_policy: always` triggers on **Build**, pick whichever method you prefer after GitHub Actions finishes a new build:
+### 4. Updating the Synology Container Later
+Container Manager **Projects** don't expose a one-click pull button unless `pull_policy: always` triggers on **Build**, so pick whichever method you prefer after GitHub Actions finishes a new build:
 
 - **Option A — 1-Click Update in DSM Control Panel (Recommended, no SSH needed later)**:
   1. One-time setup: open **DSM Control Panel → Task Scheduler → Create → Scheduled Task → User-defined script**.
@@ -388,3 +370,9 @@ pytest -v backend/tests firmware/tests
   - Reliable LAN mDNS auto-discovery across Windows/Pi/NAS/RP2350 networks so `backend_url` doesn't require a manual IP.
   - Optional Cast device-type filter to hide TV/Chromecast video targets from the speaker picker while still keeping discovery passive.
   - Additional 8-bit art scenes and `Visualizer Only` animations.
+
+---
+
+## License
+
+MIT License — see [LICENSE](LICENSE).
