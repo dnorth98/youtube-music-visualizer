@@ -6,6 +6,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import mimetypes
 import os
 import threading
 import time
@@ -79,6 +80,8 @@ VISUALIZER_STYLE_CYCLE: tuple[VisualizerStyle, ...] = (
     VisualizerStyle.WAVE,
 )
 NO_MUSIC_TOTAL_SEC = 4.3
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 def _resolve_emulator_dir() -> Path:
@@ -794,6 +797,14 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.controller = controller
+
+    @app.get("/manifest.webmanifest")
+    @app.get("/static/manifest.webmanifest")
+    async def webmanifest() -> FileResponse:
+        manifest_path = emulator_dir / "manifest.webmanifest"
+        if not manifest_path.exists():
+            raise HTTPException(status_code=404, detail="Web manifest not found")
+        return FileResponse(manifest_path, media_type="application/manifest+json")
 
     if emulator_dir.exists():
         app.mount("/static", StaticFiles(directory=str(emulator_dir)), name="static")

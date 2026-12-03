@@ -1,8 +1,19 @@
 """32x32 HUB75 display renderer for Interstate 75 W (RP2350) MicroPython & host tests."""
 
+from array import array
 import math
 
 import pixel_art
+
+_HAS_VIPER = False
+_HAS_NATIVE = False
+try:
+    import micropython as _micropython
+
+    _HAS_VIPER = hasattr(_micropython, "viper")
+    _HAS_NATIVE = hasattr(_micropython, "native")
+except ImportError:
+    _micropython = None
 
 MATRIX_WIDTH = 32
 MATRIX_HEIGHT = 32
@@ -269,6 +280,8 @@ class Matrix32Canvas:
         self.buf = bytearray(FRAME_BYTE_LEN)
         self._row_buf = bytearray(MATRIX_WIDTH * 3)
         self._row_mv = memoryview(self._row_buf)
+        self._brt_factor = -1.0
+        self._brt_lut = bytearray(256)
         if fill != (0, 0, 0):
             self.clear(fill)
 
@@ -437,20 +450,208 @@ class Matrix32Canvas:
             shadow=shadow,
         )
 
+    def get_brightness_lut(self, factor):
+        if factor < 0.05:
+            factor = 0.05
+        elif factor > 1.0:
+            factor = 1.0
+        if factor != self._brt_factor:
+            lut = self._brt_lut
+            for v in range(256):
+                lut[v] = _clamp8(v * factor)
+            self._brt_factor = factor
+        return self._brt_lut
+
     def apply_brightness(self, factor):
         if factor < 0.05:
             factor = 0.05
         elif factor > 1.0:
             factor = 1.0
         if factor < 0.999:
+            lut = self.get_brightness_lut(factor)
             buf = self.buf
-            for i in range(FRAME_BYTE_LEN):
-                buf[i] = _clamp8(buf[i] * factor)
+            if _HAS_VIPER:
+                _apply_lut_viper(buf, lut, FRAME_BYTE_LEN)
+            else:
+                for i in range(FRAME_BYTE_LEN):
+                    buf[i] = lut[buf[i]]
         return self.buf
+
+
+if _HAS_VIPER:
+    @_micropython.viper
+    def _apply_lut_viper(buf: ptr8, lut: ptr8, n: int):
+        for i in range(n):
+            buf[i] = lut[buf[i]]
+
+    @_micropython.viper
+    def _diff_pixels_viper(buf: ptr8, prev: ptr8, out_px: ptr16, n_px: int) -> int:
+        count: int = 0
+        idx: int = 0
+        for px in range(n_px):
+            r: int = buf[idx]
+            g: int = buf[idx + 1]
+            b: int = buf[idx + 2]
+            if r != prev[idx] or g != prev[idx + 1] or b != prev[idx + 2]:
+                prev[idx] = r
+                prev[idx + 1] = g
+                prev[idx + 2] = b
+                out_px[count] = px
+                count += 1
+            idx += 3
+        return count
+
+
+def _diff_pixels_py(buf, prev, out_px, n_px):
+    count = 0
+    idx = 0
+    for px in range(n_px):
+        r = buf[idx]
+        g = buf[idx + 1]
+        b = buf[idx + 2]
+        if r != prev[idx] or g != prev[idx + 1] or b != prev[idx + 2]:
+            prev[idx] = r
+            prev[idx + 1] = g
+            prev[idx + 2] = b
+            out_px[count] = px
+            count += 1
+        idx += 3
+    return count
+
+
+_diff_pixels = _diff_pixels_viper if _HAS_VIPER else _diff_pixels_py
+
+
+if _HAS_NATIVE:
+    @_micropython.native
+    def _present_full_native(g, buf, lut, rot):
+        create_pen = g.create_pen
+        set_pen = g.set_pen
+        pixel = g.pixel
+        last_key = 0
+        idx = 0
+        if rot == 0:
+            for y in range(MATRIX_HEIGHT):
+                for x in range(MATRIX_WIDTH):
+                    r = lut[buf[idx]]
+                    gc = lut[buf[idx + 1]]
+                    b = lut[buf[idx + 2]]
+                    idx += 3
+                    key = (r << 16) | (gc << 8) | b
+                    if key == 0:
+                        continue
+                    if key != last_key:
+                        last_key = key
+                        set_pen(create_pen(r, gc, b))
+                    pixel(x, y)
+        else:
+            for y in range(MATRIX_HEIGHT):
+                for x in range(MATRIX_WIDTH):
+                    r = lut[buf[idx]]
+                    gc = lut[buf[idx + 1]]
+                    b = lut[buf[idx + 2]]
+                    idx += 3
+                    key = (r << 16) | (gc << 8) | b
+                    if key == 0:
+                        continue
+                    if key != last_key:
+                        last_key = key
+                        set_pen(create_pen(r, gc, b))
+                    if rot == 90:
+                        pixel(31 - y, x)
+                    elif rot == 180:
+                        pixel(31 - x, 31 - y)
+                    else:
+                        pixel(y, 31 - x)
+
+    @_micropython.native
+    def _present_dirty_native(g, buf, lut, dirty_px, count, rot, black_pen):
+        create_pen = g.create_pen
+        set_pen = g.set_pen
+        pixel = g.pixel
+        last_key = -1
+        for i in range(count):
+            px = dirty_px[i]
+            idx = px * 3
+            r = lut[buf[idx]]
+            gc = lut[buf[idx + 1]]
+            b = lut[buf[idx + 2]]
+            key = (r << 16) | (gc << 8) | b
+            if key != last_key:
+                last_key = key
+                if key == 0:
+                    set_pen(black_pen)
+                else:
+                    set_pen(create_pen(r, gc, b))
+            y = px >> 5
+            x = px & 31
+            if rot == 0:
+                pixel(x, y)
+            elif rot == 90:
+                pixel(31 - y, x)
+            elif rot == 180:
+                pixel(31 - x, 31 - y)
+            else:
+                pixel(y, 31 - x)
+else:
+    def _present_full_native(g, buf, lut, rot):
+        create_pen = g.create_pen
+        set_pen = g.set_pen
+        pixel = g.pixel
+        last_key = 0
+        idx = 0
+        for y in range(MATRIX_HEIGHT):
+            for x in range(MATRIX_WIDTH):
+                r = lut[buf[idx]]
+                gc = lut[buf[idx + 1]]
+                b = lut[buf[idx + 2]]
+                idx += 3
+                key = (r << 16) | (gc << 8) | b
+                if key == 0:
+                    continue
+                if key != last_key:
+                    last_key = key
+                    set_pen(create_pen(r, gc, b))
+                if rot == 0:
+                    pixel(x, y)
+                elif rot == 90:
+                    pixel(31 - y, x)
+                elif rot == 180:
+                    pixel(31 - x, 31 - y)
+                else:
+                    pixel(y, 31 - x)
+
+    def _present_dirty_native(g, buf, lut, dirty_px, count, rot, black_pen):
+        create_pen = g.create_pen
+        set_pen = g.set_pen
+        pixel = g.pixel
+        last_key = -1
+        for i in range(count):
+            px = dirty_px[i]
+            idx = px * 3
+            r = lut[buf[idx]]
+            gc = lut[buf[idx + 1]]
+            b = lut[buf[idx + 2]]
+            key = (r << 16) | (gc << 8) | b
+            if key != last_key:
+                last_key = key
+                set_pen(black_pen if key == 0 else create_pen(r, gc, b))
+            y = px >> 5
+            x = px & 31
+            if rot == 0:
+                pixel(x, y)
+            elif rot == 90:
+                pixel(31 - y, x)
+            elif rot == 180:
+                pixel(31 - x, 31 - y)
+            else:
+                pixel(y, 31 - x)
 
 
 class Interstate75Driver:
     """Hardware HUB75 presenter wrapping Pimoroni `interstate75` + `picographics`."""
+
+    supports_brightness_lut = True
 
     def __init__(self, rotation=0):
         import interstate75 as i75_mod
@@ -464,54 +665,50 @@ class Interstate75Driver:
         self.graphics = self.i75.display
         self.rotation = rotation % 360
         self._black_pen = self.graphics.create_pen(0, 0, 0)
+        self._prev_buf = bytearray(FRAME_BYTE_LEN)
+        self._dirty_px = array("H", [0] * (MATRIX_WIDTH * MATRIX_HEIGHT))
+        self._has_prev = False
+        self._prev_rot = -1
+        self._prev_brt = -1.0
+        self._brt_lut = bytearray(range(256))
+        self._lut_brt = 1.0
 
-    def present(self, buf):
-        g = self.graphics
-        g.set_pen(self._black_pen)
-        g.clear()
+    def present(self, buf, brightness=1.0):
+        brt = 0.05 if brightness < 0.05 else (1.0 if brightness > 1.0 else float(brightness))
+        if brt != self._lut_brt:
+            lut = self._brt_lut
+            if brt >= 0.999:
+                for v in range(256):
+                    lut[v] = v
+            else:
+                for v in range(256):
+                    lut[v] = _clamp8(v * brt)
+            self._lut_brt = brt
 
-        rot = self.rotation
-        create_pen = g.create_pen
-        set_pen = g.set_pen
-        pixel = g.pixel
+        if (not self._has_prev) or (self.rotation != self._prev_rot) or (brt != self._prev_brt):
+            g = self.graphics
+            g.set_pen(self._black_pen)
+            g.clear()
+            _present_full_native(g, buf, self._brt_lut, self.rotation)
+            self._prev_buf[:] = buf
+            self._prev_rot = self.rotation
+            self._prev_brt = brt
+            self._has_prev = True
+            self.i75.update()
+            return
 
-        last_key = 0
-        idx = 0
-        if rot == 0:
-            for y in range(MATRIX_HEIGHT):
-                for x in range(MATRIX_WIDTH):
-                    r = buf[idx]
-                    g_c = buf[idx + 1]
-                    b = buf[idx + 2]
-                    idx += 3
-                    key = (r << 16) | (g_c << 8) | b
-                    if key == 0:
-                        continue
-                    if key != last_key:
-                        last_key = key
-                        set_pen(create_pen(r, g_c, b))
-                    pixel(x, y)
-        else:
-            for y in range(MATRIX_HEIGHT):
-                for x in range(MATRIX_WIDTH):
-                    r = buf[idx]
-                    g_c = buf[idx + 1]
-                    b = buf[idx + 2]
-                    idx += 3
-                    key = (r << 16) | (g_c << 8) | b
-                    if key == 0:
-                        continue
-                    if key != last_key:
-                        last_key = key
-                        set_pen(create_pen(r, g_c, b))
-                    if rot == 90:
-                        pixel(31 - y, x)
-                    elif rot == 180:
-                        pixel(31 - x, 31 - y)
-                    else:
-                        pixel(y, 31 - x)
-
-        self.i75.update()
+        count = _diff_pixels(buf, self._prev_buf, self._dirty_px, MATRIX_WIDTH * MATRIX_HEIGHT)
+        if count > 0:
+            _present_dirty_native(
+                self.graphics,
+                buf,
+                self._brt_lut,
+                self._dirty_px,
+                count,
+                self.rotation,
+                self._black_pen,
+            )
+            self.i75.update()
 
 
 class MatrixDisplay:
@@ -521,6 +718,48 @@ class MatrixDisplay:
         self.driver = driver
         self.rotation = rotation % 360
         self.canvas = Matrix32Canvas()
+        self._bar_lut_key = None
+        self._bar_lut = None
+        self._wave_lut_key = None
+        self._wave_lut = None
+
+    def _get_bar_lut(self, max_h, rainbow, primary, secondary):
+        key = (max_h, rainbow, primary, secondary)
+        if key != self._bar_lut_key:
+            denom = max(1, max_h - 1)
+            if rainbow:
+                lut = []
+                for i in range(16):
+                    band_hue = (i / 16.0) * 0.85
+                    lut.append(
+                        [hsv_to_rgb(band_hue, 1.0, 0.65 + 0.35 * (r / denom)) for r in range(max_h)]
+                    )
+            else:
+                lut = [_lerp_rgb(secondary, primary, r / denom) for r in range(max_h)]
+            self._bar_lut_key = key
+            self._bar_lut = lut
+        return self._bar_lut
+
+    def _get_wave_lut(self, rainbow, primary, secondary):
+        key = (rainbow, primary, secondary)
+        if key != self._wave_lut_key:
+            if rainbow:
+                lut = [hsv_to_rgb((x / 32.0) * 0.85, 1.0, 0.72) for x in range(MATRIX_WIDTH)]
+            else:
+                lut = [_lerp_rgb(secondary, primary, x / 31.0) for x in range(MATRIX_WIDTH)]
+            self._wave_lut_key = key
+            self._wave_lut = lut
+        return self._wave_lut
+
+    def _present_canvas(self, brt):
+        if self.driver is not None:
+            if getattr(self.driver, "supports_brightness_lut", False):
+                self.driver.present(self.canvas.buf, brightness=brt)
+                return self.canvas.buf
+            buf = self.canvas.apply_brightness(brt)
+            self.driver.present(buf)
+            return buf
+        return self.canvas.apply_brightness(brt)
 
     def set_rotation(self, rotation):
         self.rotation = rotation % 360
@@ -975,7 +1214,12 @@ class MatrixDisplay:
         rainbow=False,
     ):
         c = self.canvas
+        buf = c.buf
         max_h = max(1, bottom_y - top_y + 1)
+        lut = self._get_bar_lut(max_h, rainbow, primary, secondary)
+        peak_color = (255, 255, 255) if rainbow else accent
+        pr, pg, pb = peak_color
+
         for i in range(16):
             val = bands[i] if i < len(bands) else 0.0
             if val < 0.0:
@@ -991,23 +1235,30 @@ class MatrixDisplay:
 
             bar_h = int(round(val * max_h))
             x0 = i * 2
-            band_hue = (i / 16.0) * 0.85
+            col_lut = lut[i] if rainbow else lut
 
             for row_offset in range(bar_h):
                 py = bottom_y - row_offset
-                grad = row_offset / max(1, max_h - 1)
-                if rainbow:
-                    color = hsv_to_rgb(band_hue, 1.0, 0.65 + 0.35 * grad)
-                else:
-                    color = _lerp_rgb(secondary, primary, grad)
-                c.set_pixel(x0, py, color)
-                c.set_pixel(x0 + 1, py, color)
+                if 0 <= py < MATRIX_HEIGHT:
+                    r, g_c, b = col_lut[row_offset]
+                    idx = (py * MATRIX_WIDTH + x0) * 3
+                    buf[idx] = r
+                    buf[idx + 1] = g_c
+                    buf[idx + 2] = b
+                    buf[idx + 3] = r
+                    buf[idx + 4] = g_c
+                    buf[idx + 5] = b
 
             if pk > 0.08:
                 peak_y = max(top_y, bottom_y - int(round(pk * (max_h - 1))))
-                peak_color = (255, 255, 255) if rainbow else accent
-                c.set_pixel(x0, peak_y, peak_color)
-                c.set_pixel(x0 + 1, peak_y, peak_color)
+                if 0 <= peak_y < MATRIX_HEIGHT:
+                    idx = (peak_y * MATRIX_WIDTH + x0) * 3
+                    buf[idx] = pr
+                    buf[idx + 1] = pg
+                    buf[idx + 2] = pb
+                    buf[idx + 3] = pr
+                    buf[idx + 4] = pg
+                    buf[idx + 5] = pb
 
     def _draw_pause_badge(self):
         c = self.canvas
@@ -1115,6 +1366,10 @@ class MatrixDisplay:
 
         if style == "MIRROR":
             any_energy = False
+            buf = c.buf
+            lut = self._get_bar_lut(14, rainbow, primary, secondary)
+            pk_col = (255, 255, 255) if rainbow else accent
+            pr, pg, pb = pk_col
             for i in range(16):
                 val = bands[i] if i < len(bands) else 0.0
                 if val < 0.0:
@@ -1130,24 +1385,39 @@ class MatrixDisplay:
                     any_energy = True
                 half_h = int(round(val * 14))
                 x0 = i * 2
-                band_hue = (i / 16.0) * 0.85
+                col_lut = lut[i] if rainbow else lut
                 for offset in range(half_h):
-                    grad = offset / 13.0
-                    if rainbow:
-                        col = hsv_to_rgb(band_hue, 1.0, 0.65 + 0.35 * grad)
-                    else:
-                        col = _lerp_rgb(secondary, primary, grad)
-                    c.set_pixel(x0, 15 - offset, col)
-                    c.set_pixel(x0 + 1, 15 - offset, col)
-                    c.set_pixel(x0, 16 + offset, col)
-                    c.set_pixel(x0 + 1, 16 + offset, col)
+                    r, g_c, b = col_lut[offset]
+                    idx1 = ((15 - offset) * MATRIX_WIDTH + x0) * 3
+                    buf[idx1] = r
+                    buf[idx1 + 1] = g_c
+                    buf[idx1 + 2] = b
+                    buf[idx1 + 3] = r
+                    buf[idx1 + 4] = g_c
+                    buf[idx1 + 5] = b
+                    idx2 = ((16 + offset) * MATRIX_WIDTH + x0) * 3
+                    buf[idx2] = r
+                    buf[idx2 + 1] = g_c
+                    buf[idx2 + 2] = b
+                    buf[idx2 + 3] = r
+                    buf[idx2 + 4] = g_c
+                    buf[idx2 + 5] = b
                 if pk > 0.08:
                     pk_off = min(14, int(round(pk * 14)))
-                    pk_col = (255, 255, 255) if rainbow else accent
-                    c.set_pixel(x0, 15 - pk_off, pk_col)
-                    c.set_pixel(x0 + 1, 15 - pk_off, pk_col)
-                    c.set_pixel(x0, 16 + pk_off, pk_col)
-                    c.set_pixel(x0 + 1, 16 + pk_off, pk_col)
+                    idx1 = ((15 - pk_off) * MATRIX_WIDTH + x0) * 3
+                    buf[idx1] = pr
+                    buf[idx1 + 1] = pg
+                    buf[idx1 + 2] = pb
+                    buf[idx1 + 3] = pr
+                    buf[idx1 + 4] = pg
+                    buf[idx1 + 5] = pb
+                    idx2 = ((16 + pk_off) * MATRIX_WIDTH + x0) * 3
+                    buf[idx2] = pr
+                    buf[idx2 + 1] = pg
+                    buf[idx2 + 2] = pb
+                    buf[idx2 + 3] = pr
+                    buf[idx2 + 4] = pg
+                    buf[idx2 + 5] = pb
             if not any_energy:
                 for i in range(16):
                     wave = 0.14 + 0.08 * (0.5 + 0.5 * math.sin(t_sec * 1.8 + i * 0.4))
@@ -1164,6 +1434,8 @@ class MatrixDisplay:
             return
 
         if style == "DOTS":
+            lut = self._get_bar_lut(9, rainbow, primary, secondary)
+            cap_col = (255, 255, 255) if rainbow else accent
             for i in range(16):
                 val = bands[i] if i < len(bands) else 0.0
                 if val < 0.0:
@@ -1177,22 +1449,18 @@ class MatrixDisplay:
                     pk = 1.0
                 n_blocks = int(round(val * 9))
                 x0 = i * 2
-                band_hue = (i / 16.0) * 0.85
+                col_lut = lut[i] if rainbow else lut
                 for b_idx in range(n_blocks):
                     py = 28 - b_idx * 3
-                    grad = b_idx / 8.0
-                    if rainbow:
-                        col = hsv_to_rgb(band_hue, 1.0, 0.65 + 0.35 * grad)
-                    else:
-                        col = _lerp_rgb(secondary, primary, grad)
-                    c.fill_rect(x0, py, 2, 2, col)
+                    c.fill_rect(x0, py, 2, 2, col_lut[b_idx])
                 if pk > 0.08:
                     cap_y = max(2, 29 - int(round(pk * 27)))
-                    cap_col = (255, 255, 255) if rainbow else accent
                     c.set_pixel(x0, cap_y, cap_col)
                     c.set_pixel(x0 + 1, cap_y, cap_col)
         elif style == "WAVE":
             prev_y = None
+            wave_lut = self._get_wave_lut(rainbow, primary, secondary)
+            head_col = (255, 255, 255) if rainbow else accent
             for x in range(MATRIX_WIDTH):
                 pos = x * 15.0 / 31.0
                 idx0 = int(pos)
@@ -1211,7 +1479,7 @@ class MatrixDisplay:
                     if rainbow:
                         col = hsv_to_rgb((x / 32.0) * 0.85, 1.0, wave_brt)
                     else:
-                        base = _lerp_rgb(secondary, primary, x / 31.0)
+                        base = wave_lut[x]
                         col = (_clamp8(base[0] * wave_brt), _clamp8(base[1] * wave_brt), _clamp8(base[2] * wave_brt))
                     c.set_pixel(x, y_val, col)
                     prev_y = y_val
@@ -1223,12 +1491,7 @@ class MatrixDisplay:
                     wy = 2
                 elif wy > 30:
                     wy = 30
-                if rainbow:
-                    body_col = hsv_to_rgb((x / 32.0) * 0.85, 1.0, 0.72)
-                    head_col = (255, 255, 255)
-                else:
-                    body_col = _lerp_rgb(secondary, primary, x / 31.0)
-                    head_col = accent
+                body_col = wave_lut[x]
                 if wy < 15:
                     c.fill_rect(x, wy, 1, 16 - wy, body_col)
                 elif wy > 16:
@@ -1305,10 +1568,7 @@ class MatrixDisplay:
                     state, bands, peak_vals, color_theme, text_style, t_sec
                 )
 
-        buf = self.canvas.apply_brightness(brt)
-        if self.driver is not None:
-            self.driver.present(buf)
-        return buf
+        return self._present_canvas(brt)
 
     def render_setup_screen(self, ap_ssid, ip_addr="192.168.4.1", t_sec=0.0, brightness=0.8):
         """Render the captive Soft-AP provisioning screen (`SETUP` + AP SSID)."""
@@ -1324,10 +1584,7 @@ class MatrixDisplay:
         c.draw_marquee_text(ap_ssid or "YTM-MATRIX", 13, (255, 255, 255), t_sec, speed_px_per_sec=10.0, clip_x0=2, clip_x1=30, center_if_fits=True)
         c.draw_marquee_text(ip_addr or "192.168.4.1", 21, cyan, t_sec, speed_px_per_sec=9.0, clip_x0=2, clip_x1=30, center_if_fits=True)
 
-        buf = c.apply_brightness(brightness)
-        if self.driver is not None:
-            self.driver.present(buf)
-        return buf
+        return self._present_canvas(brightness)
 
     def _draw_wifi_icon(self, cx, cy, color, t_sec):
         """Draw an animated upward-facing Wi-Fi radar icon centered around (cx, cy)."""
@@ -1365,10 +1622,7 @@ class MatrixDisplay:
         c.draw_centered_text("WIFI", 2, cyan)
         self._draw_wifi_icon(16, 20, cyan, t_sec)
         c.draw_centered_text(str(attempt) + "/" + str(total), 24, (255, 255, 255))
-        buf = c.apply_brightness(brightness)
-        if self.driver is not None:
-            self.driver.present(buf)
-        return buf
+        return self._present_canvas(brightness)
 
     def render_status_screen(self, line1, line2="", color=(0, 235, 255), t_sec=0.0, brightness=0.8):
         """Render a concise 1-2 line status message (e.g. WIFI / CONNECT)."""
@@ -1380,7 +1634,4 @@ class MatrixDisplay:
             c.draw_marquee_text(line2, 16, (255, 255, 255), t_sec, speed_px_per_sec=10.0, clip_x0=2, clip_x1=30, center_if_fits=True)
         else:
             c.draw_centered_text(line1, 13, color)
-        buf = c.apply_brightness(brightness)
-        if self.driver is not None:
-            self.driver.present(buf)
-        return buf
+        return self._present_canvas(brightness)

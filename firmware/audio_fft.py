@@ -5,10 +5,20 @@ import math
 import time
 
 ADC_PIN = 26  # A0 / GP26 (MAX9814 OUT, ~1.25 V DC bias)
-NUM_SAMPLES = 128
+NUM_SAMPLES = 64
 SAMPLE_RATE_HZ = 12800
 NUM_BANDS = 16
 DEFAULT_DC_BIAS_U16 = 24824  # ~1.25 V / 3.3 V * 65535
+
+_HAS_VIPER = False
+_HAS_NATIVE = False
+try:
+    import micropython as _micropython
+
+    _HAS_VIPER = hasattr(_micropython, "viper")
+    _HAS_NATIVE = hasattr(_micropython, "native")
+except ImportError:
+    _micropython = None
 
 _ULAB_NP = None
 _ULAB_FFT = None
@@ -28,22 +38,93 @@ except ImportError:
         pass
 
 
-def _ticks_us():
-    if hasattr(time, "ticks_us"):
-        return time.ticks_us()
-    return int(time.monotonic() * 1000000)
+if hasattr(time, "ticks_us"):
+    _ticks_us = time.ticks_us
+    _ticks_diff = time.ticks_diff
+    _ticks_ms = time.ticks_ms
+    _ticks_add = time.ticks_add
+else:
+    def _ticks_us():
+        return int(time.monotonic() * 1000000)
+
+    def _ticks_diff(a, b):
+        return a - b
+
+    def _ticks_ms():
+        return int(time.monotonic() * 1000)
+
+    def _ticks_add(a, b):
+        return a + b
 
 
-def _ticks_diff(a, b):
-    if hasattr(time, "ticks_diff"):
-        return time.ticks_diff(a, b)
-    return a - b
+if _HAS_VIPER:
+    @_micropython.viper
+    def _prep_window_viper(samples: ptr16, win_q14: ptr32, real: ptr32, n: int) -> int:
+        total: int = 0
+        for i in range(n):
+            total += int(samples[i])
+        mean_i: int = total // n
+        for i in range(n):
+            real[i] = ((int(samples[i]) - mean_i) * win_q14[i]) >> 14
+        return total
+
+    @_micropython.viper
+    def _zero_i32_viper(buf: ptr32, n: int):
+        for i in range(n):
+            buf[i] = 0
+
+    @_micropython.viper
+    def _fft_radix2_viper(real: ptr32, imag: ptr32, twiddles: ptr32, n: int):
+        j: int = 0
+        for i in range(1, n):
+            bit: int = n >> 1
+            while j & bit:
+                j ^= bit
+                bit >>= 1
+            j ^= bit
+            if i < j:
+                tr: int = real[i]
+                real[i] = real[j]
+                real[j] = tr
+                ti: int = imag[i]
+                imag[i] = imag[j]
+                imag[j] = ti
+
+        size: int = 2
+        step: int = n >> 1
+        while size <= n:
+            half: int = size >> 1
+            for start in range(0, n, size):
+                k: int = 0
+                for idx in range(start, start + half):
+                    tk: int = k << 1
+                    wr: int = twiddles[tk]
+                    wi: int = twiddles[tk + 1]
+                    jj: int = idx + half
+                    rj: int = real[jj]
+                    ij: int = imag[jj]
+                    tr: int = (wr * rj - wi * ij) >> 14
+                    ti: int = (wr * ij + wi * rj) >> 14
+                    ri: int = real[idx]
+                    ii: int = imag[idx]
+                    real[jj] = (ri - tr) >> 1
+                    imag[jj] = (ii - ti) >> 1
+                    real[idx] = (ri + tr) >> 1
+                    imag[idx] = (ii + ti) >> 1
+                    k += step
+            size <<= 1
+            step >>= 1
 
 
-def _ticks_ms():
-    if hasattr(time, "ticks_ms"):
-        return time.ticks_ms()
-    return int(time.monotonic() * 1000)
+if _HAS_NATIVE:
+    @_micropython.native
+    def _sample_adc_native(reader, samples, n, period_us, ticks_us, ticks_diff, ticks_add):
+        next_t = ticks_us()
+        for i in range(n):
+            while ticks_diff(ticks_us(), next_t) < 0:
+                pass
+            samples[i] = reader()
+            next_t = ticks_add(next_t, period_us)
 
 
 def build_log_band_edges(num_samples=NUM_SAMPLES, num_bands=NUM_BANDS):
@@ -121,9 +202,9 @@ class AudioFFTAnalyzer:
         sample_rate_hz=SAMPLE_RATE_HZ,
         num_bands=NUM_BANDS,
         noise_floor=0.012,
-        attack_rate=18.0,
-        decay_rate=7.5,
-        peak_fall_rate=0.55,
+        attack_rate=24.0,
+        decay_rate=8.5,
+        peak_fall_rate=0.65,
         min_agc_floor=0.06,
         adc_reader=None,
     ):
@@ -157,9 +238,20 @@ class AudioFFTAnalyzer:
 
         self._dc_bias = float(DEFAULT_DC_BIAS_U16)
         self._agc_peak = min_agc_floor
+        self._raw_bands = [0.0] * num_bands
         self._bands = [0.0] * num_bands
         self._peaks = [0.0] * num_bands
         self._last_ms = _ticks_ms()
+
+        if _HAS_VIPER:
+            self._real_i = array("i", [0] * num_samples)
+            self._imag_i = array("i", [0] * num_samples)
+            self._win_q14 = array("i", [int(round(w * 16384.0)) for w in self._window])
+            tw = array("i", [0] * num_samples)
+            for k in range(num_samples // 2):
+                tw[k << 1] = int(round(self._cos_tbl[k] * 16384.0))
+                tw[(k << 1) + 1] = int(round(self._sin_tbl[k] * 16384.0))
+            self._twiddles_q14 = tw
 
     def _ensure_reader(self):
         if self._adc_reader is not None:
@@ -176,16 +268,40 @@ class AudioFFTAnalyzer:
         samples = self._samples
         n = self.num_samples
         period_us = 1000000 // self.sample_rate_hz
-        next_t = _ticks_us()
+        if _HAS_NATIVE:
+            _sample_adc_native(reader, samples, n, period_us, _ticks_us, _ticks_diff, _ticks_add)
+            return samples
+        ticks_us = _ticks_us
+        ticks_diff = _ticks_diff
+        ticks_add = _ticks_add
+        next_t = ticks_us()
         for i in range(n):
-            while _ticks_diff(_ticks_us(), next_t) < 0:
+            while ticks_diff(ticks_us(), next_t) < 0:
                 pass
             samples[i] = reader()
-            next_t += period_us
+            next_t = ticks_add(next_t, period_us)
         return samples
 
     def _compute_magnitudes(self, samples):
         n = self.num_samples
+        half = n >> 1
+        mags = self._mags
+
+        if _HAS_VIPER and isinstance(samples, array):
+            real_i = self._real_i
+            imag_i = self._imag_i
+            total = _prep_window_viper(samples, self._win_q14, real_i, n)
+            frame_mean = total / float(n)
+            self._dc_bias = self._dc_bias * 0.90 + frame_mean * 0.10
+            _zero_i32_viper(imag_i, n)
+            _fft_radix2_viper(real_i, imag_i, self._twiddles_q14, n)
+            sqrt = math.sqrt
+            for k in range(1, half + 1):
+                rv = real_i[k]
+                iv = imag_i[k]
+                mags[k] = sqrt(rv * rv + iv * iv) * 0.0001220703125
+            return mags
+
         total = 0
         for i in range(n):
             total += samples[i]
@@ -200,9 +316,6 @@ class AudioFFTAnalyzer:
         for i in range(n):
             real[i] = (samples[i] - frame_mean) * inv_scale * win[i]
             imag[i] = 0.0
-
-        half = n // 2
-        mags = self._mags
 
         if _ULAB_FFT is not None and _ULAB_NP is not None:
             re_arr, im_arr = _ULAB_FFT(_ULAB_NP.array(real))
@@ -219,12 +332,12 @@ class AudioFFTAnalyzer:
 
         return mags
 
-    def process_samples(self, samples, dt=0.025):
+    def process_samples(self, samples, dt=0.025, copy=True):
         """Compute smoothed 16-band spectrum + peak hold from `num_samples` ADC values."""
         dt = max(0.004, min(0.15, float(dt)))
         mags = self._compute_magnitudes(samples)
 
-        raw_bands = [0.0] * self.num_bands
+        raw_bands = self._raw_bands
         frame_peak = 0.0
         for b_idx in range(self.num_bands):
             lo, hi = self._band_edges[b_idx]
@@ -264,18 +377,20 @@ class AudioFFTAnalyzer:
             else:
                 self._peaks[i] = max(0.0, self._peaks[i] - peak_fall)
 
-        return list(self._bands), list(self._peaks)
+        if copy:
+            return list(self._bands), list(self._peaks)
+        return self._bands, self._peaks
 
-    def step(self, dt=None):
+    def step(self, dt=None, copy=True):
         """Capture a fresh MAX9814 buffer from GP26 and return (bands, peaks)."""
         now_ms = _ticks_ms()
         if dt is None:
             dt = max(0.004, min(0.15, _ticks_diff(now_ms, self._last_ms) / 1000.0))
         self._last_ms = now_ms
         samples = self.sample_raw()
-        return self.process_samples(samples, dt=dt)
+        return self.process_samples(samples, dt=dt, copy=copy)
 
-    def decay_to_zero(self, dt=None):
+    def decay_to_zero(self, dt=None, copy=True):
         """Decay bars and peak indicators smoothly when paused or idle."""
         now_ms = _ticks_ms()
         if dt is None:
@@ -289,4 +404,6 @@ class AudioFFTAnalyzer:
             if self._bands[i] < 0.005:
                 self._bands[i] = 0.0
             self._peaks[i] = max(0.0, self._peaks[i] - peak_fall)
-        return list(self._bands), list(self._peaks)
+        if copy:
+            return list(self._bands), list(self._peaks)
+        return self._bands, self._peaks

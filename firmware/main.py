@@ -24,6 +24,13 @@ DEFAULT_CONFIG_PATH = "/config.json"
 FIRMWARE_VERSION = "0.1.0"
 POLL_INTERVAL_SEC = 2.0
 MDNS_RETRY_MS = 10000
+TARGET_FRAME_MS = 16
+
+if hasattr(asyncio, "sleep_ms"):
+    _sleep_ms = asyncio.sleep_ms
+else:
+    async def _sleep_ms(ms):
+        await asyncio.sleep(ms / 1000.0)
 
 _CONFIG_DEFAULTS = {
     "ssid": "",
@@ -528,9 +535,9 @@ class MatrixApp:
                 and self.state.state in ("PLAYING", "BUFFERING")
             )
             if want_audio:
-                bands, peaks = self.audio.step(dt=dt)
+                bands, peaks = self.audio.step(dt=dt, copy=False)
             else:
-                bands, peaks = self.audio.decay_to_zero(dt=dt)
+                bands, peaks = self.audio.decay_to_zero(dt=dt, copy=False)
 
             t_sec = ticks_diff(now_ms, self._boot_ms) / 1000.0
             self.display.render_frame(
@@ -543,12 +550,13 @@ class MatrixApp:
                 brightness=self.state.brightness,
             )
             frame_count += 1
-            if frame_count >= 60:
+            if frame_count >= 240:
                 frame_count = 0
-                gc.collect()
+                if not hasattr(gc, "mem_free") or gc.mem_free() < 32768:
+                    gc.collect()
             frame_elapsed_ms = ticks_diff(ticks_ms(), now_ms)
-            sleep_ms = max(5, 33 - frame_elapsed_ms)
-            await asyncio.sleep(sleep_ms / 1000.0)
+            sleep_ms = TARGET_FRAME_MS - frame_elapsed_ms
+            await _sleep_ms(sleep_ms if sleep_ms > 0 else 0)
 
     async def _sync_loop(self):
         poll_count = 0
@@ -597,7 +605,8 @@ class MatrixApp:
             if self._pending_settings and not self._settings_flushing:
                 await self._flush_pending_settings_async()
 
-            gc.collect()
+            if not hasattr(gc, "mem_free") or gc.mem_free() < 40960:
+                gc.collect()
             payload = await self.client.fetch_now_playing()
             if payload is not None:
                 self._fail_streak = 0

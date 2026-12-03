@@ -41,10 +41,25 @@ def test_static_ui_and_state_endpoints():
         ):
             assert expected in root_resp.text
 
-        manifest_resp = client.get("/static/manifest.webmanifest")
-        assert manifest_resp.status_code == 200
-        manifest = manifest_resp.json()
-        assert manifest["display"] == "standalone"
+        for manifest_url in ("/manifest.webmanifest", "/static/manifest.webmanifest"):
+            manifest_resp = client.get(manifest_url)
+            assert manifest_resp.status_code == 200
+            assert manifest_resp.headers["content-type"].startswith("application/manifest+json")
+            manifest = manifest_resp.json()
+            assert manifest["display"] == "standalone"
+            assert manifest["scope"] == "/"
+            assert manifest["start_url"] == "/"
+
+        for icon_url in (
+            "/static/icon-192.png",
+            "/static/icon-512.png",
+            "/static/icon-maskable-512.png",
+            "/static/apple-touch-icon.png",
+            "/static/favicon-32.png",
+        ):
+            png_resp = client.get(icon_url)
+            assert png_resp.status_code == 200
+            assert png_resp.headers["content-type"].startswith("image/png")
 
         icon_resp = client.get("/static/icon.svg")
         assert icon_resp.status_code == 200
