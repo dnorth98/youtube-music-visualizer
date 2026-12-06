@@ -7,4 +7,5 @@ httpx
 pychromecast>=14.0
 zeroconf
 websockets
+yt-dlp
 pytest

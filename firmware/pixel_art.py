@@ -38,7 +38,7 @@ PACK_SCENES = {
         "TRON_CYCLES",
         "ET_MOON",
         "TREX_STORM",
-        "JAWS_WAVE",
+        "TARDIS",
         "HAL_9000",
     ),
     "SYNTHWAVE": (
@@ -81,7 +81,7 @@ SCENE_OSD_LABELS = {
     "TRON_CYCLES": "TRON",
     "ET_MOON": "ET MOON",
     "TREX_STORM": "T-REX",
-    "JAWS_WAVE": "JAWS",
+    "TARDIS": "TARDIS",
     "HAL_9000": "HAL 9000",
     "OUTRUN_SUN": "OUTRUN",
     "CASSETTE": "TAPE",

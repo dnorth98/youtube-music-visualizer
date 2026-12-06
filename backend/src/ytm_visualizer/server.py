@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .artwork import ArtworkManager, ArtworkResult, get_theme_palette
+from .audio_sync import RemoteAudioSyncManager
 from .cast_monitor import CastMonitor, build_now_playing, get_active_speakers
 from .config import ConfigStore
 from .mdns import BackendMDNSAdvertiser
@@ -26,6 +27,7 @@ from .mock_source import MockSource
 from .models import (
     AppSettings,
     ArtPack,
+    AudioMode,
     ColorPalette,
     ColorTheme,
     DeviceNowPlayingPayload,
@@ -118,6 +120,7 @@ class VisualizerController:
         self.mock_source = MockSource()
         self.cast_monitor = CastMonitor()
         self.artwork_manager = ArtworkManager(mock_resolver=self.mock_source.get_artwork)
+        self.remote_audio = RemoteAudioSyncManager(enabled=enable_cast)
         self.audio_engine = SimulatedAudioEngine()
         self.renderer = MatrixRenderer()
         self._start_mono = time.monotonic()
@@ -656,12 +659,32 @@ class VisualizerController:
         return self._build_snapshot(settings, speakers, active_count, np, overlay, current_art)
 
     def get_device_payload(self, include_art: bool = False) -> DeviceNowPlayingPayload:
-        settings, _speakers, active_count, artwork, np, overlay, _t, _art = (
+        settings, _speakers, active_count, artwork, np, overlay, t_sec, _art = (
             self._resolve_context()
         )
         art_b64 = None
         if include_art and artwork is not None:
             art_b64 = base64.b64encode(artwork.rgb32).decode("ascii")
+
+        remote_bands: list[float] | None = None
+        remote_audio_source: str | None = None
+        if (
+            settings.display_mode == DisplayMode.VISUALIZER
+            and np.active
+            and np.player_state in {PlayerState.PLAYING, PlayerState.BUFFERING}
+        ):
+            bands, is_real_fft = self.remote_audio.get_bands(
+                active=np.active,
+                player_state=np.player_state,
+                content_id=np.content_id,
+                title=np.title,
+                artist=np.artist,
+                position_sec=np.position_sec,
+                t_sec=t_sec,
+                allow_precompute=(settings.source == SourceMode.CAST),
+            )
+            remote_bands = [round(v, 3) for v in bands]
+            remote_audio_source = "ytm_fft" if is_real_fft else "procedural"
 
         return DeviceNowPlayingPayload(
             active=np.active,
@@ -684,6 +707,8 @@ class VisualizerController:
             active_speaker_count=active_count,
             palette=np.palette.as_lists(),
             artwork_rgb888_b64=art_b64,
+            remote_bands=remote_bands,
+            remote_audio_source=remote_audio_source,
             overlay=overlay,
         )
 
@@ -696,9 +721,28 @@ class VisualizerController:
             if settings.display_mode == DisplayMode.VISUALIZER_ONLY
             else np.player_state
         )
+        effective_audio_mode = settings.audio_mode
+        if (
+            settings.display_mode == DisplayMode.VISUALIZER
+            and settings.audio_mode == AudioMode.SIMULATED
+            and np.active
+            and np.player_state in {PlayerState.PLAYING, PlayerState.BUFFERING}
+        ):
+            remote_bands, _ = self.remote_audio.get_bands(
+                active=np.active,
+                player_state=np.player_state,
+                content_id=np.content_id,
+                title=np.title,
+                artist=np.artist,
+                position_sec=np.position_sec,
+                t_sec=t_sec,
+                allow_precompute=(settings.source == SourceMode.CAST),
+            )
+            self.audio_engine.set_external_bands(remote_bands)
+            effective_audio_mode = AudioMode.MIC
         bands, peaks = self.audio_engine.step(
             player_state=audio_state,
-            audio_mode=settings.audio_mode,
+            audio_mode=effective_audio_mode,
             t_sec=t_sec,
         )
         rgb = self.renderer.render(

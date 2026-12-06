@@ -13,7 +13,7 @@ SCENES: tuple[tuple[str, str, str], ...] = (
     ("TRON_CYCLES", "TRON Cycles", "TRON"),
     ("ET_MOON", "E.T. Moon", "ET MOON"),
     ("TREX_STORM", "T-Rex Storm", "T-REX"),
-    ("JAWS_WAVE", "Jaws Wave", "JAWS"),
+    ("TARDIS", "TARDIS", "TARDIS"),
     ("HAL_9000", "HAL 9000", "HAL 9000"),
 )
 
@@ -250,28 +250,96 @@ def _render_trex_storm(canvas: Any, t_sec: float) -> None:
     canvas.set_pixel(15, 9, (255, 215, 30))            # glowing amber eye
 
 
-# 8. Jaws Shark Fin in Moonlit Waves
-def _render_jaws_wave(canvas: Any, t_sec: float) -> None:
-    canvas.fill_rect(0, 0, 32, 32, (14, 38, 118))
-    # Crescent moon
-    canvas.fill_rect(24, 3, 5, 5, (255, 245, 195))
-    canvas.fill_rect(26, 3, 4, 4, (14, 38, 118))
+# 8. TARDIS Materializing in Time Vortex
+def _render_tardis(canvas: Any, t_sec: float) -> None:
+    canvas.fill_rect(0, 0, 32, 32, (0, 0, 0))
 
-    # High-contrast shark fin gliding left-to-right across water surface
-    fx = int((t_sec * 10.0) % 40) - 5
-    fy = 15 + int(round(math.sin(t_sec * 4.0) * 1.0))
-    canvas.fill_rect(fx, fy - 4, 2, 5, (158, 178, 205))
-    canvas.set_pixel(fx + 1, fy - 4, (225, 242, 255))
-    canvas.fill_rect(fx - 1, fy - 1, 4, 2, (128, 150, 180))
-    canvas.set_pixel(fx - 2, fy + 1, (225, 245, 255))
+    # Twinkling deep-space stars in outer margins & top corners
+    for i in range(14):
+        sx = (i * 9 + 2) % 32
+        sy = (i * 11 + 3) % 30 + 1
+        if 7 <= sx <= 24 and sy >= 4:
+            sx = (sx + 19) % 32
+            if 7 <= sx <= 24:
+                sx = 2 if i % 2 == 0 else 29
+        tw = 110 + (125 if int(t_sec * 3.5 + i) % 3 == 0 else 0)
+        canvas.set_pixel(sx, sy, (tw, tw, min(255, tw + 25)))
 
-    # Rolling ocean & bright foam crests
-    for x in range(32):
-        wy = 17 + int(round(math.sin(t_sec * 4.2 + x * 0.45) * 1.5))
-        canvas.fill_rect(x, wy, 1, 32 - wy, (18, 112, 218))
-        canvas.set_pixel(x, wy, (150, 240, 255))
-        if (x + int(t_sec * 6)) % 5 == 0:
-            canvas.set_pixel(x, wy + 4, (68, 180, 255))
+    # Drifting purple/cyan time-vortex energy
+    for i in range(6):
+        vx = (i * 13 + int(t_sec * 5.0)) % 32
+        vy = (i * 7 + 4) % 28 + 2
+        if vx < 7 or vx > 24:
+            col = (110, 45, 210) if i % 2 == 0 else (30, 175, 235)
+            canvas.set_pixel(vx, vy, col)
+
+    # Materialization / dematerialization brightness pulse
+    vis = 0.38 + 0.62 * ((0.5 + 0.5 * math.sin(t_sec * 1.65)) ** 0.7)
+    blue_main = (_c8(22 * vis), _c8(78 * vis), _c8(205 * vis))
+    blue_post = (_c8(46 * vis), _c8(118 * vis), _c8(245 * vis))
+    blue_dark = (_c8(12 * vis), _c8(42 * vis), _c8(128 * vis))
+    blue_seam = (_c8(10 * vis), _c8(30 * vis), _c8(92 * vis))
+
+    # Top beacon lantern + glow halo
+    lamp = 0.55 + 0.45 * math.sin(t_sec * 5.2)
+    lamp_col = (_c8(225 * lamp), _c8(245 * lamp), _c8(255 * lamp))
+    canvas.fill_rect(15, 2, 2, 3, lamp_col)
+    if lamp > 0.68:
+        halo = (_c8(90 * lamp), _c8(170 * lamp), _c8(235 * lamp))
+        for hx, hy in ((14, 3), (17, 3), (14, 4), (17, 4), (15, 1), (16, 1)):
+            canvas.set_pixel(hx, hy, halo)
+
+    # Stepped roof
+    canvas.fill_rect(13, 5, 6, 1, blue_post)
+    canvas.fill_rect(11, 6, 10, 1, blue_main)
+    canvas.fill_rect(8, 7, 16, 1, blue_post)
+
+    # Iconic black-and-white POLICE BOX header strip
+    canvas.fill_rect(8, 8, 16, 3, blue_main)
+    canvas.fill_rect(9, 9, 14, 1, (_c8(12 * vis), _c8(16 * vis), _c8(28 * vis)))
+    sign_w = (_c8(235 * vis), _c8(245 * vis), _c8(255 * vis))
+    for lx in (10, 12, 13, 15, 17, 19, 21):
+        canvas.set_pixel(lx, 9, sign_w)
+
+    # Main box body, bright corner posts & center door seam
+    canvas.fill_rect(9, 11, 14, 17, blue_main)
+    canvas.fill_rect(9, 11, 1, 17, blue_post)
+    canvas.fill_rect(22, 11, 1, 17, blue_post)
+    canvas.fill_rect(15, 11, 2, 17, blue_seam)
+
+    # Twin warmly lit paned windows with pale-blue cross mullions
+    win_glow = (_c8(255 * vis), _c8(246 * vis), _c8(195 * vis))
+    mullion = (_c8(140 * vis), _c8(185 * vis), _c8(240 * vis))
+    canvas.fill_rect(11, 12, 3, 4, win_glow)
+    canvas.fill_rect(18, 12, 3, 4, win_glow)
+    for wx in (11, 12, 13, 18, 19, 20):
+        canvas.set_pixel(wx, 14, mullion)
+    for wy in (12, 13, 15):
+        canvas.set_pixel(12, wy, mullion)
+        canvas.set_pixel(19, wy, mullion)
+
+    # White "PULL TO OPEN" phone sign panel & silver door handle
+    canvas.fill_rect(11, 18, 3, 4, (_c8(225 * vis), _c8(232 * vis), _c8(245 * vis)))
+    canvas.set_pixel(12, 19, blue_dark)
+    canvas.set_pixel(12, 20, blue_dark)
+    canvas.set_pixel(16, 20, (_c8(210 * vis), _c8(220 * vis), _c8(235 * vis)))
+
+    # Recessed door panels
+    canvas.fill_rect(18, 18, 3, 4, blue_dark)
+    canvas.fill_rect(11, 23, 3, 4, blue_dark)
+    canvas.fill_rect(18, 23, 3, 4, blue_dark)
+
+    # Stepped base plinth
+    canvas.fill_rect(8, 28, 16, 1, blue_post)
+    canvas.fill_rect(7, 29, 18, 1, blue_dark)
+
+    # Materialization sparkles along sides
+    if vis < 0.85:
+        sp = (_c8(160 * (1.0 - vis) + 80), 235, 255)
+        for i in range(4):
+            sy = 27 - ((int(t_sec * 12) + i * 5) % 18)
+            sx = 7 if i % 2 == 0 else 24
+            canvas.set_pixel(sx, sy, sp)
 
 
 # 9. HAL 9000 Optical Console Eye
@@ -339,8 +407,8 @@ def render_scene(canvas: Any, scene_id: str, t_sec: float) -> bool:
         _render_et_moon(canvas, t_sec)
     elif sid == "TREX_STORM":
         _render_trex_storm(canvas, t_sec)
-    elif sid == "JAWS_WAVE":
-        _render_jaws_wave(canvas, t_sec)
+    elif sid == "TARDIS":
+        _render_tardis(canvas, t_sec)
     elif sid == "HAL_9000":
         _render_hal_9000(canvas, t_sec)
     else:

@@ -1118,3 +1118,89 @@ def test_main_light_config_wifi_provision_unload_and_reuse(monkeypatch, tmp_path
     finally:
         if orig_wp is not None:
             sys.modules["wifi_provision"] = orig_wp
+
+
+def test_device_state_remote_bands_parsing_and_expiration():
+    state = DeviceState()
+    payload = {
+        "active": True,
+        "state": "PLAYING",
+        "title": "Song",
+        "artist": "Artist",
+        "remote_bands": [-0.2, 0.5, 1.5] + [0.25] * 13,
+    }
+    state.apply_now_playing(payload, now_ms=1000)
+    assert state.remote_bands is not None
+    assert len(state.remote_bands) == 16
+    assert state.remote_bands[0] == 0.0
+    assert state.remote_bands[1] == 0.5
+    assert state.remote_bands[2] == 1.0
+    assert state.has_fresh_remote_bands(now_ms=2000, max_age_ms=1500) is True
+    assert state.has_fresh_remote_bands(now_ms=2500, max_age_ms=1500) is True
+    assert state.has_fresh_remote_bands(now_ms=2501, max_age_ms=1500) is False
+
+    state.apply_now_playing({"active": True, "state": "PLAYING", "remote_bands": [0.1, 0.2]}, now_ms=3000)
+    assert state.remote_bands is None
+    assert state.has_fresh_remote_bands(now_ms=3000) is False
+
+
+def test_matrix_app_mic_gating_between_visualizer_and_visualizer_only(monkeypatch):
+    import main as main_mod
+
+    async def _noop_sleep(_ms):
+        return None
+
+    monkeypatch.setattr(main_mod, "_sleep_ms", _noop_sleep)
+
+    class SpyAudio:
+        def __init__(self):
+            self.calls = []
+
+        def step(self, dt=None, copy=True):
+            self.calls.append(("step", dt))
+            return [0.1] * 16, [0.1] * 16
+
+        def apply_external_bands(self, target_bands, dt=0.025, copy=True):
+            self.calls.append(("external", list(target_bands)))
+            return list(target_bands), list(target_bands)
+
+        def decay_to_zero(self, dt=None, copy=True):
+            self.calls.append(("decay", dt))
+            return [0.0] * 16, [0.0] * 16
+
+    class DummyButtons:
+        def poll(self, now_ms):
+            return []
+
+    class DummyDisplay:
+        def __init__(self, app):
+            self.app = app
+
+        def render_frame(self, *args, **kwargs):
+            self.app.setup_requested = True
+
+    def _run_one_frame(mode, player_state, active, remote_bands, age_ms=0):
+        app = main_mod.MatrixApp.__new__(main_mod.MatrixApp)
+        app.setup_requested = False
+        app._boot_ms = 0
+        app.buttons = DummyButtons()
+        app.audio = SpyAudio()
+        app.display = DummyDisplay(app)
+        app.speaker_overlay = None
+        app.local_osd = None
+        app.state = DeviceState()
+        app.state.display_mode = mode
+        app.state.active = active
+        app.state.state = player_state
+        now_ms = main_mod.ticks_ms()
+        app.state.remote_bands = remote_bands
+        app.state.remote_bands_ms = now_ms - age_ms
+        _run_coro(app._render_loop())
+        return app.audio.calls[0][0]
+
+    bands = [0.4] * 16
+    assert _run_one_frame("VISUALIZER", "PLAYING", True, bands, age_ms=0) == "external"
+    assert _run_one_frame("VISUALIZER", "PLAYING", True, None, age_ms=0) == "step"
+    assert _run_one_frame("VISUALIZER", "PLAYING", True, bands, age_ms=5000) == "step"
+    assert _run_one_frame("VISUALIZER_ONLY", "PLAYING", True, bands, age_ms=0) == "step"
+    assert _run_one_frame("VISUALIZER", "PAUSED", True, bands, age_ms=0) == "decay"

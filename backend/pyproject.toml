@@ -17,6 +17,7 @@ dependencies = [
     "pychromecast>=14.0",
     "zeroconf",
     "websockets",
+    "yt-dlp",
 ]
 
 [project.scripts]

@@ -32,6 +32,7 @@ _LEGACY_SCENE_MAP: dict[str, str] = {
     "LASER_PYRAMID": "NEON_FLAMINGO",
     "CYBER_ROAD": "RETRO_TV",
     "VAPOR_SUN": "KITT_SCANNER",
+    "JAWS_WAVE": "TARDIS",
 }
 
 

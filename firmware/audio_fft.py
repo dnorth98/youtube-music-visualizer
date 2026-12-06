@@ -236,6 +236,18 @@ class AudioFFTAnalyzer:
         self._cos_tbl, self._sin_tbl = _build_twiddles(num_samples)
         self._band_edges = build_log_band_edges(num_samples, num_bands)
 
+        denom_bands = float(max(1, num_bands - 1))
+        self._band_gains = [
+            1.0 + 2.0 * ((b_idx / denom_bands) ** 1.15)
+            for b_idx in range(num_bands)
+        ]
+        self._band_floors = [
+            noise_floor * 2.2
+            if b_idx == 0
+            else (noise_floor * 1.5 if b_idx == 1 else noise_floor)
+            for b_idx in range(num_bands)
+        ]
+
         self._dc_bias = float(DEFAULT_DC_BIAS_U16)
         self._agc_peak = min_agc_floor
         self._raw_bands = [0.0] * num_bands
@@ -346,8 +358,8 @@ class AudioFFTAnalyzer:
                 m = mags[k]
                 sq_sum += m * m
             rms = math.sqrt(sq_sum / float(max(1, hi - lo)))
-            rms *= 1.0 + 0.08 * b_idx
-            gated = rms - self.noise_floor
+            rms *= self._band_gains[b_idx]
+            gated = rms - self._band_floors[b_idx]
             if gated < 0.0:
                 gated = 0.0
             raw_bands[b_idx] = gated
@@ -363,11 +375,14 @@ class AudioFFTAnalyzer:
         attack = min(1.0, dt * self.attack_rate)
         decay = min(1.0, dt * self.decay_rate)
         peak_fall = dt * self.peak_fall_rate
+        sqrt = math.sqrt
 
         for i in range(self.num_bands):
             tgt = raw_bands[i] * inv_agc
             if tgt > 1.0:
                 tgt = 1.0
+            if tgt > 0.0:
+                tgt = sqrt(tgt)
             cur = self._bands[i]
             rate = attack if tgt > cur else decay
             nxt = cur + (tgt - cur) * rate
@@ -389,6 +404,40 @@ class AudioFFTAnalyzer:
         self._last_ms = now_ms
         samples = self.sample_raw()
         return self.process_samples(samples, dt=dt, copy=copy)
+
+    def apply_external_bands(self, target_bands, dt=0.025, copy=True):
+        """Smoothly drive 16-band spectrum + peak hold from remote bands without ADC sampling."""
+        now_ms = _ticks_ms()
+        if dt is None:
+            dt = max(0.004, min(0.15, _ticks_diff(now_ms, self._last_ms) / 1000.0))
+        self._last_ms = now_ms
+        dt = max(0.004, min(0.15, float(dt)))
+
+        attack = min(1.0, dt * self.attack_rate)
+        decay = min(1.0, dt * self.decay_rate)
+        peak_fall = dt * self.peak_fall_rate
+        n_src = len(target_bands) if target_bands is not None else 0
+
+        for i in range(self.num_bands):
+            tgt = float(target_bands[i]) if i < n_src else 0.0
+            if tgt < 0.0:
+                tgt = 0.0
+            elif tgt > 1.0:
+                tgt = 1.0
+            cur = self._bands[i]
+            rate = attack if tgt > cur else decay
+            nxt = cur + (tgt - cur) * rate
+            if nxt < 0.005 and tgt == 0.0:
+                nxt = 0.0
+            self._bands[i] = nxt
+            if nxt >= self._peaks[i]:
+                self._peaks[i] = nxt
+            else:
+                self._peaks[i] = max(0.0, self._peaks[i] - peak_fall)
+
+        if copy:
+            return list(self._bands), list(self._peaks)
+        return self._bands, self._peaks
 
     def decay_to_zero(self, dt=None, copy=True):
         """Decay bars and peak indicators smoothly when paused or idle."""

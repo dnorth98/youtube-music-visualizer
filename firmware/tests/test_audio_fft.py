@@ -85,3 +85,50 @@ def test_peak_hold_and_decay_to_zero():
     bands_ref, peaks_ref = analyzer.process_samples(tone, dt=0.05, copy=False)
     assert len(bands_ref) == 16
     assert len(peaks_ref) == 16
+
+
+def test_pink_noise_eq_tilt_and_low_band_rumble_gate():
+    # Equal-amplitude mixed 200 Hz + 4500 Hz tone: pink-noise tilt boosts band 14 over band 0
+    n = NUM_SAMPLES
+    fs = SAMPLE_RATE_HZ
+    mixed = array("H", [0] * n)
+    for i in range(n):
+        val = int(
+            round(
+                DEFAULT_DC_BIAS_U16
+                + 4500 * math.sin(2.0 * math.pi * 200.0 * i / fs)
+                + 4500 * math.sin(2.0 * math.pi * 4500.0 * i / fs)
+            )
+        )
+        mixed[i] = max(0, min(65535, val))
+
+    analyzer = AudioFFTAnalyzer()
+    bands, _ = analyzer.process_samples(mixed, dt=0.05)
+    assert bands[14] > bands[0]
+
+    # Low-level 200 Hz rumble stays gated at 0.0 on band 0, while same-amplitude 1200 Hz passes
+    rumble = _make_sine_samples(200.0, amp_u16=700)
+    rumble_analyzer = AudioFFTAnalyzer()
+    rumble_bands, _ = rumble_analyzer.process_samples(rumble, dt=0.05)
+    assert rumble_bands[0] == 0.0
+
+    mid_quiet = _make_sine_samples(1200.0, amp_u16=700)
+    mid_analyzer = AudioFFTAnalyzer()
+    mid_bands, _ = mid_analyzer.process_samples(mid_quiet, dt=0.05)
+    assert max(mid_bands) > 0.0
+
+
+def test_apply_external_bands_smoothing_and_peak_hold():
+    def _fail_adc():
+        raise AssertionError("ADC should not be sampled when applying external bands")
+
+    analyzer = AudioFFTAnalyzer(adc_reader=_fail_adc)
+    targets = [0.8 if i % 2 == 0 else 0.2 for i in range(16)]
+    bands1, peaks1 = analyzer.apply_external_bands(targets, dt=0.025)
+    assert len(bands1) == 16
+    assert 0.0 < bands1[0] < 0.8
+    assert peaks1[0] >= bands1[0]
+
+    bands2, peaks2 = analyzer.apply_external_bands([0.0] * 16, dt=0.05)
+    assert bands2[0] < bands1[0]
+    assert peaks2[0] >= bands2[0]

@@ -202,6 +202,7 @@ def build_now_playing(
         artist=chosen.artist or "",
         album=chosen.album or "",
         artwork_url=chosen.artwork_url,
+        content_id=chosen.content_id,
         duration_sec=chosen.duration_sec,
         position_sec=pos,
         palette=resolved_palette,

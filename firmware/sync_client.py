@@ -164,6 +164,8 @@ class DeviceState:
         self.remote_overlay = None
         self.remote_theme_osd = None
         self.remote_mode_osd = None
+        self.remote_bands = None
+        self.remote_bands_ms = 0
 
         self._override_until_ms = {
             "display_mode": None,
@@ -258,6 +260,16 @@ class DeviceState:
         pal = payload.get("palette")
         if isinstance(pal, list) and len(pal) >= 3:
             self.palette = pal[:3]
+
+        rb = payload.get("remote_bands")
+        if isinstance(rb, list) and len(rb) >= 16:
+            try:
+                self.remote_bands = [max(0.0, min(1.0, float(rb[i]))) for i in range(16)]
+                self.remote_bands_ms = now_ms
+            except (TypeError, ValueError):
+                self.remote_bands = None
+        else:
+            self.remote_bands = None
 
         ov = payload.get("overlay")
         if isinstance(ov, dict) and ov.get("active"):
@@ -472,6 +484,14 @@ class DeviceState:
                     "expires_ms": now_ms + int(rem * 1000),
                 }
         return None
+
+    def has_fresh_remote_bands(self, now_ms=None, max_age_ms=1500):
+        if self.remote_bands is None:
+            return False
+        if now_ms is None:
+            now_ms = _ticks_ms()
+        age_ms = _ticks_diff(now_ms, self.remote_bands_ms)
+        return 0 <= age_ms <= max_age_ms
 
     def interpolated_position(self, now_ms=None):
         if self.position_sec is None:

@@ -96,7 +96,7 @@ class PixelArtScene(str, Enum):
     TRON_CYCLES = "TRON_CYCLES"
     ET_MOON = "ET_MOON"
     TREX_STORM = "TREX_STORM"
-    JAWS_WAVE = "JAWS_WAVE"
+    TARDIS = "TARDIS"
     HAL_9000 = "HAL_9000"
     # 80s Neon / Synthwave
     OUTRUN_SUN = "OUTRUN_SUN"
@@ -167,6 +167,7 @@ class SpeakerInfo(BaseModel):
     artist: str | None = None
     album: str | None = None
     artwork_url: str | None = None
+    content_id: str | None = None
     duration_sec: float | None = None
     position_sec: float | None = None
     position_updated_at: float | None = None
@@ -190,6 +191,7 @@ class NowPlaying(BaseModel):
     artist: str = ""
     album: str = ""
     artwork_url: str | None = None
+    content_id: str | None = None
     duration_sec: float | None = None
     position_sec: float | None = None
     palette: ColorPalette = Field(default_factory=ColorPalette)
@@ -220,6 +222,8 @@ class DeviceNowPlayingPayload(BaseModel):
     active_speaker_count: int = 0
     palette: list[list[int]]
     artwork_rgb888_b64: str | None = None
+    remote_bands: list[float] | None = None
+    remote_audio_source: str | None = None
     overlay: SpeakerOverlay | None = None
 
 

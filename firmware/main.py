@@ -23,6 +23,7 @@ from sync_client import DeviceState, SyncClient
 DEFAULT_CONFIG_PATH = "/config.json"
 FIRMWARE_VERSION = "0.1.0"
 POLL_INTERVAL_SEC = 2.0
+FAST_POLL_INTERVAL_SEC = 0.1
 MDNS_RETRY_MS = 10000
 TARGET_FRAME_MS = 16
 
@@ -529,13 +530,19 @@ class MatrixApp:
             self._refresh_osd_timers(now_ms)
 
             mode = self.state.display_mode
-            want_audio = (mode == "VISUALIZER_ONLY") or (
-                self.state.active
-                and mode == "VISUALIZER"
-                and self.state.state in ("PLAYING", "BUFFERING")
-            )
-            if want_audio:
+            if mode == "VISUALIZER_ONLY":
                 bands, peaks = self.audio.step(dt=dt, copy=False)
+            elif (
+                mode == "VISUALIZER"
+                and self.state.active
+                and self.state.state in ("PLAYING", "BUFFERING")
+            ):
+                if self.state.has_fresh_remote_bands(now_ms):
+                    bands, peaks = self.audio.apply_external_bands(
+                        self.state.remote_bands, dt=dt, copy=False
+                    )
+                else:
+                    bands, peaks = self.audio.step(dt=dt, copy=False)
             else:
                 bands, peaks = self.audio.decay_to_zero(dt=dt, copy=False)
 
@@ -666,7 +673,17 @@ class MatrixApp:
             if poll_count % 20 == 0:
                 gc.collect()
 
-            await asyncio.sleep(4.0 if self._fail_streak >= 3 else POLL_INTERVAL_SEC)
+            if self._fail_streak >= 3:
+                sleep_sec = 4.0
+            elif (
+                self._fail_streak == 0
+                and self.state.display_mode == "VISUALIZER"
+                and self.state.active
+            ):
+                sleep_sec = FAST_POLL_INTERVAL_SEC
+            else:
+                sleep_sec = POLL_INTERVAL_SEC
+            await asyncio.sleep(sleep_sec)
 
     async def run(self):
         if self.buttons.both_held_raw():
