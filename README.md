@@ -30,6 +30,7 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
 │   │   ├── art_pack_scifi.py     # 8-Bit Sci-Fi & Movies pack (9 animated 32x32 scenes)
 │   │   ├── art_pack_synthwave.py # 80s Neon / Synthwave pack (9 animated 32x32 scenes)
 │   │   ├── artwork.py        # Bright LED color theme palettes (HSV/RGB)
+│   │   ├── audio_sync.py     # Remote YouTube Music FFT pre-computation (yt-dlp + ffmpeg) & procedural fallback
 │   │   ├── cast_monitor.py   # Passive, non-destructive Google Nest Cast discovery + playback tracking
 │   │   ├── cli.py            # `scan` and `serve` CLI commands
 │   │   ├── config.py         # Atomic JSON config persistence + `YTM_VIZ_*` env var overrides
@@ -80,7 +81,7 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
   3. **`8-Bit Art` (`PIXEL_ART`)**: **4 switchable art packs** (app-selectable) totaling **36 animated 32×32 scenes**, each with 9 scenes + `AUTO` cycling (and an animated chasing-arrows `AUTO` OSD). Shown automatically whenever a pinned Nest speaker stops or goes idle:
      - **Classic**: `Mario`, `Zelda Cave`, `Donkey Kong`, `Galaga`, `Space Invaders`, `Tetris`, `Pac-Man`, `Duck Hunt`, `Breakout`
      - **Broforce**: `Rambro`, `Chopper`, `Red Barrel`, `Freedom Eagle`, `Brominator`, `Brodator`, `The Brode`, `Checkpoint`, `Hellfire`
-     - **8-Bit Sci-Fi**: `Lightsaber`, `DeLorean`, `Ghostbusters`, `Matrix Rain`, `TRON Cycles`, `E.T. Moon`, `T-Rex Storm`, `Jaws Wave`, `HAL 9000`
+     - **8-Bit Sci-Fi**: `Lightsaber`, `DeLorean`, `Ghostbusters`, `Matrix Rain`, `TRON Cycles`, `E.T. Moon`, `T-Rex Storm`, `TARDIS`, `HAL 9000`
      - **80s Neon**: `Outrun Sun`, `Cassette`, `Boombox`, `Neon Palms`, `Vinyl Spin`, `Arcade Cab`, `Neon Flamingo`, `Retro TV`, `K.I.T.T.`
 - **Mode-Switch & Status Icon OSDs**:
   - Mode transitions flash synced 2.5 s icon overlays: red YouTube Music logo (`YTM VIS`), spinning wooden vinyl turntable (`VISUAL`), and mini falling-block Tetris (`8-BIT`).
@@ -162,6 +163,7 @@ Settings changed through the web UI or hardware buttons persist automatically to
 
 Optional environment variable overrides (`YTM_VIZ_*`):
 - `YTM_VIZ_CONFIG` (path to `config.json`)
+- `YTM_VIZ_COOKIES_PATH` (optional path to Netscape `cookies.txt` for `yt-dlp`; auto-detected at `/config/cookies.txt`)
 - `YTM_VIZ_EMULATOR_DIR` (path to `emulator/` static assets, set to `/app/emulator` in Docker)
 - `YTM_VIZ_PORT` (HTTP listen port in Docker container; default `8000`)
 - `YTM_VIZ_SOURCE` (`CAST` | `MOCK`)
@@ -250,6 +252,21 @@ Container Manager **Projects** don't expose a one-click pull button unless `pull
   ```bash
   cd /volume1/docker/ytm-visualizer && sudo docker compose pull && sudo docker compose up -d
   ```
+
+### 5. Optional: YouTube Cookies (`cookies.txt`) for Remote Audio Sync
+Try running without cookies first—home residential IPs often work out of the box, and cookies are only needed if YouTube rate-limits `yt-dlp` or triggers a *"Sign in to confirm you're not a bot"* check.
+
+- **Option A — Browser Extension (Chrome / Edge / Firefox)**:
+  1. Install **Get cookies.txt LOCALLY** (Chrome/Edge) or **cookies.txt** (Firefox) and enable **Allow in Incognito / Private**.
+  2. Open a **new Incognito/Private window** (keeps YouTube from rotating/expiring your exported session while you browse normally).
+  3. Sign in at `https://music.youtube.com`, then navigate to `https://music.youtube.com/robots.txt` in that same tab and click **Export** in the extension to save `cookies.txt` (Netscape format).
+  4. Close the Incognito window **without** clicking Sign Out.
+- **Option B — `yt-dlp` CLI (Firefox)**:
+  ```bash
+  python -m yt_dlp --cookies-from-browser firefox --cookies cookies.txt --skip-download "https://music.youtube.com"
+  ```
+
+Place the exported file at `/docker/ytm-visualizer/config/cookies.txt` on your NAS (mounted as `/config/cookies.txt` in the container). The backend detects it automatically with no container restart required (or override the path via `YTM_VIZ_COOKIES_PATH`). **Never commit `cookies.txt` to Git.**
 
 ---
 
