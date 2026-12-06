@@ -530,6 +530,8 @@ class MatrixApp:
             self._refresh_osd_timers(now_ms)
 
             mode = self.state.display_mode
+            if hasattr(self.audio, "set_sensitivity"):
+                self.audio.set_sensitivity(self.state.mic_sensitivity)
             if mode == "VISUALIZER_ONLY":
                 bands, peaks = self.audio.step(dt=dt, copy=False)
             elif (

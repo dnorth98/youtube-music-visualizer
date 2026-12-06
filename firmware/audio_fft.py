@@ -201,11 +201,12 @@ class AudioFFTAnalyzer:
         num_samples=NUM_SAMPLES,
         sample_rate_hz=SAMPLE_RATE_HZ,
         num_bands=NUM_BANDS,
-        noise_floor=0.012,
+        noise_floor=0.016,
         attack_rate=24.0,
         decay_rate=8.5,
         peak_fall_rate=0.65,
-        min_agc_floor=0.06,
+        min_agc_floor=0.12,
+        sensitivity=1.0,
         adc_reader=None,
     ):
         if num_samples & (num_samples - 1) != 0 or num_samples < 32:
@@ -220,6 +221,7 @@ class AudioFFTAnalyzer:
         self.decay_rate = decay_rate
         self.peak_fall_rate = peak_fall_rate
         self.min_agc_floor = min_agc_floor
+        self.sensitivity = max(0.2, min(3.0, float(sensitivity)))
 
         self._adc = None
         self._adc_reader = adc_reader
@@ -251,6 +253,7 @@ class AudioFFTAnalyzer:
         self._dc_bias = float(DEFAULT_DC_BIAS_U16)
         self._agc_peak = min_agc_floor
         self._raw_bands = [0.0] * num_bands
+        self._ambient = [0.0] * num_bands
         self._bands = [0.0] * num_bands
         self._peaks = [0.0] * num_bands
         self._last_ms = _ticks_ms()
@@ -344,10 +347,18 @@ class AudioFFTAnalyzer:
 
         return mags
 
+    def set_sensitivity(self, sensitivity):
+        """Set live mic sensitivity multiplier (0.2..3.0)."""
+        self.sensitivity = max(0.2, min(3.0, float(sensitivity)))
+
     def process_samples(self, samples, dt=0.025, copy=True):
         """Compute smoothed 16-band spectrum + peak hold from `num_samples` ADC values."""
         dt = max(0.004, min(0.15, float(dt)))
         mags = self._compute_magnitudes(samples)
+
+        inv_sens = 1.0 / max(0.2, min(3.0, float(self.sensitivity)))
+        amb_drop = min(1.0, dt * 1.5)
+        amb_rise = min(1.0, dt * 0.25)
 
         raw_bands = self._raw_bands
         frame_peak = 0.0
@@ -358,31 +369,51 @@ class AudioFFTAnalyzer:
                 m = mags[k]
                 sq_sum += m * m
             rms = math.sqrt(sq_sum / float(max(1, hi - lo)))
-            rms *= self._band_gains[b_idx]
-            gated = rms - self._band_floors[b_idx]
-            if gated < 0.0:
+
+            base_floor = self._band_floors[b_idx] * inv_sens
+            ambient_cap = base_floor * 3.5
+            amb = self._ambient[b_idx]
+            eff_floor = base_floor
+            if amb * 1.25 > eff_floor:
+                eff_floor = amb * 1.25
+
+            gated = rms - eff_floor
+            if gated > 0.0:
+                gated *= self._band_gains[b_idx]
+            else:
                 gated = 0.0
+
+            if rms < amb:
+                self._ambient[b_idx] = amb + (rms - amb) * amb_drop
+            elif rms <= ambient_cap * 1.5:
+                tgt_amb = rms if rms < ambient_cap else ambient_cap
+                self._ambient[b_idx] = amb + (tgt_amb - amb) * amb_rise
+
             raw_bands[b_idx] = gated
             if gated > frame_peak:
                 frame_peak = gated
 
+        eff_min_agc = self.min_agc_floor * inv_sens
         if frame_peak > self._agc_peak:
             self._agc_peak += (frame_peak - self._agc_peak) * min(1.0, dt * 8.0)
         else:
-            self._agc_peak = max(self.min_agc_floor, self._agc_peak - dt * 0.08)
+            self._agc_peak = max(eff_min_agc, self._agc_peak - dt * 0.08)
+        if self._agc_peak < eff_min_agc:
+            self._agc_peak = eff_min_agc
 
         inv_agc = 1.0 / self._agc_peak
         attack = min(1.0, dt * self.attack_rate)
         decay = min(1.0, dt * self.decay_rate)
         peak_fall = dt * self.peak_fall_rate
-        sqrt = math.sqrt
 
         for i in range(self.num_bands):
             tgt = raw_bands[i] * inv_agc
-            if tgt > 1.0:
+            if tgt <= 0.035:
+                tgt = 0.0
+            elif tgt >= 1.0:
                 tgt = 1.0
-            if tgt > 0.0:
-                tgt = sqrt(tgt)
+            else:
+                tgt = tgt ** 0.72
             cur = self._bands[i]
             rate = attack if tgt > cur else decay
             nxt = cur + (tgt - cur) * rate

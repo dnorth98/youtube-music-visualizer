@@ -1204,3 +1204,17 @@ def test_matrix_app_mic_gating_between_visualizer_and_visualizer_only(monkeypatc
     assert _run_one_frame("VISUALIZER", "PLAYING", True, bands, age_ms=5000) == "step"
     assert _run_one_frame("VISUALIZER_ONLY", "PLAYING", True, bands, age_ms=0) == "step"
     assert _run_one_frame("VISUALIZER", "PAUSED", True, bands, age_ms=0) == "decay"
+
+
+def test_device_state_mic_sensitivity_sync_and_clamp():
+    state = DeviceState()
+    assert state.mic_sensitivity == 1.0
+
+    state.apply_registration({"mic_sensitivity": 0.45})
+    assert state.mic_sensitivity == 0.45
+
+    state.apply_now_playing({"active": True, "state": "PLAYING", "mic_sensitivity": 5.0}, now_ms=1000)
+    assert state.mic_sensitivity == 3.0
+
+    state.apply_now_playing({"active": True, "state": "PLAYING", "mic_sensitivity": 0.05}, now_ms=2000)
+    assert state.mic_sensitivity == 0.2

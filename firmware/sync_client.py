@@ -158,6 +158,7 @@ class DeviceState:
         self.text_style = "STATIC"
         self.visualizer_style = "BARS"
         self.brightness = max(0.1, min(1.0, float(brightness)))
+        self.mic_sensitivity = 1.0
 
         self.active_speaker_count = 0
         self.palette = [[255, 45, 95], [0, 235, 255], [255, 230, 80]]
@@ -253,6 +254,11 @@ class DeviceState:
         ):
             try:
                 self.brightness = max(0.1, min(1.0, float(payload["brightness"])))
+            except (TypeError, ValueError):
+                pass
+        if payload.get("mic_sensitivity") is not None:
+            try:
+                self.mic_sensitivity = max(0.2, min(3.0, float(payload["mic_sensitivity"])))
             except (TypeError, ValueError):
                 pass
 
@@ -353,6 +359,11 @@ class DeviceState:
                 self.brightness = max(0.1, min(1.0, float(resp["brightness"])))
             except (TypeError, ValueError):
                 pass
+        if resp.get("mic_sensitivity") is not None:
+            try:
+                self.mic_sensitivity = max(0.2, min(3.0, float(resp["mic_sensitivity"])))
+            except (TypeError, ValueError):
+                pass
 
     def apply_button_snapshot(self, action, snapshot, now_ms=None):
         """Apply a `DeviceNowPlayingPayload` or legacy `StateSnapshot` and return overlay."""
@@ -379,6 +390,11 @@ class DeviceState:
             if settings.get("brightness") is not None:
                 try:
                     self.brightness = max(0.1, min(1.0, float(settings["brightness"])))
+                except (TypeError, ValueError):
+                    pass
+            if settings.get("mic_sensitivity") is not None:
+                try:
+                    self.mic_sensitivity = max(0.2, min(3.0, float(settings["mic_sensitivity"])))
                 except (TypeError, ValueError):
                     pass
 
@@ -419,6 +435,11 @@ class DeviceState:
             if snapshot.get("brightness") is not None:
                 try:
                     self.brightness = max(0.1, min(1.0, float(snapshot["brightness"])))
+                except (TypeError, ValueError):
+                    pass
+            if snapshot.get("mic_sensitivity") is not None:
+                try:
+                    self.mic_sensitivity = max(0.2, min(3.0, float(snapshot["mic_sensitivity"])))
                 except (TypeError, ValueError):
                     pass
             if snapshot.get("active_speaker_count") is not None:

@@ -132,3 +132,38 @@ def test_apply_external_bands_smoothing_and_peak_hold():
     bands2, peaks2 = analyzer.apply_external_bands([0.0] * 16, dt=0.05)
     assert bands2[0] < bands1[0]
     assert peaks2[0] >= bands2[0]
+
+
+def test_gate_before_eq_tilt_rejects_high_freq_idle_noise():
+    analyzer = AudioFFTAnalyzer()
+    quiet_high = _make_sine_samples(4500.0, amp_u16=600)
+    for _ in range(5):
+        bands, _ = analyzer.process_samples(quiet_high, dt=0.025)
+    assert all(b == 0.0 for b in bands)
+
+
+def test_adaptive_ambient_silences_steady_fan_noise_but_passes_music():
+    analyzer = AudioFFTAnalyzer()
+    fan_hum = _make_sine_samples(1800.0, amp_u16=1100)
+    first_bands, _ = analyzer.process_samples(fan_hum, dt=0.05)
+    assert max(first_bands) > 0.0
+
+    for _ in range(180):
+        bands, _ = analyzer.process_samples(fan_hum, dt=0.05)
+    assert max(bands) < 0.01
+
+    music_tone = _make_sine_samples(1800.0, amp_u16=6000)
+    music_bands, _ = analyzer.process_samples(music_tone, dt=0.05)
+    assert max(music_bands) > 0.5
+
+
+def test_mic_sensitivity_scales_noise_gate():
+    tone = _make_sine_samples(1200.0, amp_u16=1200)
+
+    low_sens = AudioFFTAnalyzer(sensitivity=0.3)
+    low_bands, _ = low_sens.process_samples(tone, dt=0.05)
+    assert max(low_bands) == 0.0
+
+    high_sens = AudioFFTAnalyzer(sensitivity=2.0)
+    high_bands, _ = high_sens.process_samples(tone, dt=0.05)
+    assert max(high_bands) > 0.1
