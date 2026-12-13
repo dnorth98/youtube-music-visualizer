@@ -129,7 +129,7 @@ def test_static_track_cards_do_not_truncate_long_titles():
         frame = disp.render_frame(state, bands=bands, peaks=bands, t_sec=t_sec)
         text_region = frame[: 12 * 32 * 3]
         assert any(b > 0 for b in text_region)
-        regions.append(text_region)
+        regions.append(bytes(text_region))
     assert len(set(regions)) == 5
 
 

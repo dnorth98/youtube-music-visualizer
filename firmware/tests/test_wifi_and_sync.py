@@ -1203,6 +1203,7 @@ def test_matrix_app_mic_gating_between_visualizer_and_visualizer_only(monkeypatc
     assert _run_one_frame("VISUALIZER", "PLAYING", True, None, age_ms=0) == "step"
     assert _run_one_frame("VISUALIZER", "PLAYING", True, bands, age_ms=5000) == "step"
     assert _run_one_frame("VISUALIZER_ONLY", "PLAYING", True, bands, age_ms=0) == "step"
+    assert _run_one_frame("VISUALIZER", "PAUSED", True, bands, age_ms=0) == "decay"
 
 
 def test_device_state_remote_bands_seq_interpolation():
@@ -1236,7 +1237,6 @@ def test_device_state_remote_bands_seq_interpolation():
     )
     assert state.remote_bands_seq is None
     assert state.sample_remote_bands(now_ms=2000) == [0.25] * 16
-    assert _run_one_frame("VISUALIZER", "PAUSED", True, bands, age_ms=0) == "decay"
 
 
 def test_device_state_mic_sensitivity_sync_and_clamp():

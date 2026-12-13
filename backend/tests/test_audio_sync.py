@@ -8,6 +8,7 @@ import time
 import numpy as np
 
 from ytm_visualizer.audio_sync import (
+    PrecomputedTrackFFT,
     RemoteAudioSyncManager,
     compute_fft_from_pcm,
     extract_youtube_video_id,

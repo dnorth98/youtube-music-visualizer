@@ -208,6 +208,29 @@ def test_matrix_renderer_static_cards_scroll_themes_and_static_osd():
             assert len(frame) == FRAME_BYTE_LEN
             assert any(b > 0 for b in frame)
 
+    # Static Speaker Selection OSD renders static text across timestamps + countdown bar
+    osd = SpeakerOverlay(
+        active=True,
+        speaker_name="Living Room",
+        is_group=False,
+        index=1,
+        total=3,
+        remaining_sec=2.4,
+        duration_sec=3.0,
+    )
+    osd_a = renderer.render(
+        long_np, art, bands, peaks, DisplayMode.VISUALIZER, ColorTheme.RAINBOW,
+        PixelArtScene.AUTO, osd, t_sec=1.0,
+    )
+    osd_b = renderer.render(
+        long_np, art, bands, peaks, DisplayMode.VISUALIZER, ColorTheme.RAINBOW,
+        PixelArtScene.AUTO, osd, t_sec=2.0,
+    )
+    # Center text region (rows 6..24) is static (identical regardless of t_sec)
+    assert osd_a[6 * 32 * 3 : 24 * 32 * 3] == osd_b[6 * 32 * 3 : 24 * 32 * 3]
+    # Countdown bar at row 30 is lit
+    assert osd_a[30 * 32 * 3 + 2] > 0
+
 
 def test_static_track_cards_do_not_truncate_long_titles():
     title = "Do They Know It's Christmas? (1984 Version)"
@@ -259,31 +282,8 @@ def test_static_track_cards_do_not_truncate_long_titles():
         )
         text_region = frame[: 12 * 32 * 3]
         assert any(b > 0 for b in text_region)
-        regions.append(text_region)
+        regions.append(bytes(text_region))
     assert len(set(regions)) == 5
-
-    # Static Speaker Selection OSD renders static text across timestamps + countdown bar
-    osd = SpeakerOverlay(
-        active=True,
-        speaker_name="Living Room",
-        is_group=False,
-        index=1,
-        total=3,
-        remaining_sec=2.4,
-        duration_sec=3.0,
-    )
-    osd_a = renderer.render(
-        long_np, art, bands, peaks, DisplayMode.VISUALIZER, ColorTheme.RAINBOW,
-        PixelArtScene.AUTO, osd, t_sec=1.0,
-    )
-    osd_b = renderer.render(
-        long_np, art, bands, peaks, DisplayMode.VISUALIZER, ColorTheme.RAINBOW,
-        PixelArtScene.AUTO, osd, t_sec=2.0,
-    )
-    # Center text region (rows 6..24) is static (identical regardless of t_sec)
-    assert osd_a[6 * 32 * 3 : 24 * 32 * 3] == osd_b[6 * 32 * 3 : 24 * 32 * 3]
-    # Countdown bar at row 30 is lit
-    assert osd_a[30 * 32 * 3 + 2] > 0
 
 
 def test_paused_visualizer_draws_center_pause_icon_without_overlapping_text():
