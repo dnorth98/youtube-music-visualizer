@@ -207,6 +207,47 @@ def test_matrix_renderer_static_cards_scroll_themes_and_static_osd():
             assert len(frame) == FRAME_BYTE_LEN
             assert any(b > 0 for b in frame)
 
+
+def test_static_track_cards_do_not_truncate_long_titles():
+    renderer = MatrixRenderer()
+    audio = SimulatedAudioEngine()
+    art = generate_mock_artwork("seed")
+    np = NowPlaying(
+        active=True,
+        speaker_id="mock-speaker",
+        speaker_name="Living Room",
+        is_group=False,
+        active_speakers=["Living Room"],
+        player_state=PlayerState.PLAYING,
+        title="Do They Know It's Christmas? (1984 Version)",
+        artist="Band Aid",
+        album="",
+        duration_sec=220.0,
+        position_sec=10.0,
+        palette=get_theme_palette(ColorTheme.NEON, art.palette),
+        source=SourceMode.MOCK,
+    )
+    bands, peaks = audio.step(PlayerState.PLAYING, AudioMode.SIMULATED, 1.5)
+
+    regions = []
+    for t_sec in (1.5, 5.0, 8.5, 11.5, 15.0):
+        frame = renderer.render(
+            np,
+            art,
+            bands,
+            peaks,
+            DisplayMode.VISUALIZER,
+            ColorTheme.NEON,
+            PixelArtScene.AUTO,
+            None,
+            t_sec=t_sec,
+            text_style=TextStyle.STATIC,
+        )
+        text_region = frame[: 12 * 32 * 3]
+        assert any(b > 0 for b in text_region)
+        regions.append(text_region)
+    assert len(set(regions)) == 5
+
     # Static Speaker Selection OSD renders static text across timestamps + countdown bar
     osd = SpeakerOverlay(
         active=True,

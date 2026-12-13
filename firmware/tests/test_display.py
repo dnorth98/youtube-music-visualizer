@@ -90,6 +90,45 @@ def test_visualizer_pure_black_static_cards_scroll_and_paused_icon():
             assert any(b > 0 for b in frame)
 
 
+def test_static_track_cards_do_not_truncate_long_titles():
+    title = "Do They Know It's Christmas? (1984 Version)"
+    assert wrap_text_3x5(title, max_chars=8, max_lines=None) == [
+        "DO THEY",
+        "KNOW",
+        "IT'S",
+        "CHRIS",
+        "TMAS?",
+        "(1984",
+        "VERSION)",
+    ]
+
+    disp = MatrixDisplay()
+    state = {
+        "active": True,
+        "state": "PLAYING",
+        "title": title,
+        "artist": "Band Aid",
+        "album": "",
+        "speaker": "Whole Home",
+        "is_group": False,
+        "position_sec": 10.0,
+        "duration_sec": 220.0,
+        "display_mode": "VISUALIZER",
+        "color_theme": "NEON",
+        "pixel_art_scene": "AUTO",
+        "text_style": "STATIC",
+        "brightness": 1.0,
+    }
+    bands = [0.4] * 16
+    regions = []
+    for t_sec in (1.5, 5.0, 8.5, 11.5, 15.0):
+        frame = disp.render_frame(state, bands=bands, peaks=bands, t_sec=t_sec)
+        text_region = frame[: 12 * 32 * 3]
+        assert any(b > 0 for b in text_region)
+        regions.append(text_region)
+    assert len(set(regions)) == 5
+
+
 def test_visualizer_only_renders_full_height_bars_even_when_idle():
     disp = MatrixDisplay()
     idle_state = {

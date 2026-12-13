@@ -911,11 +911,11 @@ class MatrixRenderer:
             return
 
         cards: list[tuple[list[str], tuple[int, int, int], float]] = []
-        title_lines = wrap_text_3x5(title_clean, max_chars=8, max_lines=4) or ["MUSIC"]
+        title_lines = wrap_text_3x5(title_clean, max_chars=8, max_lines=None) or ["MUSIC"]
         for i in range(0, len(title_lines), 2):
             cards.append((title_lines[i : i + 2], (255, 255, 255), 3.4))
 
-        artist_lines = wrap_text_3x5(artist_clean, max_chars=8, max_lines=4) or ["ARTIST"]
+        artist_lines = wrap_text_3x5(artist_clean, max_chars=8, max_lines=None) or ["ARTIST"]
         for i in range(0, len(artist_lines), 2):
             cards.append((artist_lines[i : i + 2], accent, 2.8))
 
