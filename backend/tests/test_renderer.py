@@ -36,6 +36,7 @@ from ytm_visualizer.renderer import (
     FRAME_BYTE_LEN,
     MatrixRenderer,
     SimulatedAudioEngine,
+    build_static_cards_3x5,
     wrap_text_3x5,
 )
 
@@ -209,6 +210,19 @@ def test_matrix_renderer_static_cards_scroll_themes_and_static_osd():
 
 
 def test_static_track_cards_do_not_truncate_long_titles():
+    title = "Do They Know It's Christmas? (1984 Version)"
+    assert build_static_cards_3x5(title) == [
+        ["DO THEY", "KNOW"],
+        ["IT'S"],
+        ["CHRIS-", "TMAS?"],
+        ["(1984", "VERSION)"],
+    ]
+    assert build_static_cards_3x5("Heroes (Live)") == [["HEROES", "(LIVE)"]]
+    assert build_static_cards_3x5("Spider-Man - 2022 Remaster") == [
+        ["SPIDER-", "MAN"],
+        ["2022", "REMASTER"],
+    ]
+
     renderer = MatrixRenderer()
     audio = SimulatedAudioEngine()
     art = generate_mock_artwork("seed")
@@ -219,7 +233,7 @@ def test_static_track_cards_do_not_truncate_long_titles():
         is_group=False,
         active_speakers=["Living Room"],
         player_state=PlayerState.PLAYING,
-        title="Do They Know It's Christmas? (1984 Version)",
+        title=title,
         artist="Band Aid",
         album="",
         duration_sec=220.0,
@@ -230,7 +244,7 @@ def test_static_track_cards_do_not_truncate_long_titles():
     bands, peaks = audio.step(PlayerState.PLAYING, AudioMode.SIMULATED, 1.5)
 
     regions = []
-    for t_sec in (1.5, 5.0, 8.5, 11.5, 15.0):
+    for t_sec in (1.7, 4.6, 7.5, 10.9, 14.0):
         frame = renderer.render(
             np,
             art,

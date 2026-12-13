@@ -1,6 +1,7 @@
 """Non-blocking asyncio HTTP sync client and device state model for Pi 5 backend."""
 
 import asyncio
+import binascii
 import gc
 import json
 import select
@@ -166,7 +167,10 @@ class DeviceState:
         self.remote_theme_osd = None
         self.remote_mode_osd = None
         self.remote_bands = None
+        self.remote_bands_seq = None
+        self.remote_bands_fps = 30
         self.remote_bands_ms = 0
+        self._interp_bands = [0.0] * 16
 
         self._override_until_ms = {
             "display_mode": None,
@@ -276,6 +280,22 @@ class DeviceState:
                 self.remote_bands = None
         else:
             self.remote_bands = None
+
+        seq_b64 = payload.get("remote_bands_seq_b64")
+        if isinstance(seq_b64, str) and seq_b64:
+            try:
+                raw_seq = binascii.a2b_base64(seq_b64)
+                if len(raw_seq) >= 16 and (len(raw_seq) % 16) == 0:
+                    self.remote_bands_seq = raw_seq
+                    fps_val = payload.get("remote_bands_fps")
+                    self.remote_bands_fps = max(1, min(60, int(fps_val or 30)))
+                    self.remote_bands_ms = now_ms
+                else:
+                    self.remote_bands_seq = None
+            except Exception:
+                self.remote_bands_seq = None
+        else:
+            self.remote_bands_seq = None
 
         ov = payload.get("overlay")
         if isinstance(ov, dict) and ov.get("active"):
@@ -507,12 +527,48 @@ class DeviceState:
         return None
 
     def has_fresh_remote_bands(self, now_ms=None, max_age_ms=1500):
-        if self.remote_bands is None:
+        if self.remote_bands is None and self.remote_bands_seq is None:
             return False
         if now_ms is None:
             now_ms = _ticks_ms()
         age_ms = _ticks_diff(now_ms, self.remote_bands_ms)
         return 0 <= age_ms <= max_age_ms
+
+    def sample_remote_bands(self, now_ms=None):
+        """Return linearly interpolated 16-band frame from `remote_bands_seq` or fallback."""
+        seq = self.remote_bands_seq
+        if seq is None:
+            return self.remote_bands
+        n_frames = len(seq) // 16
+        if n_frames <= 0:
+            return self.remote_bands
+        if now_ms is None:
+            now_ms = _ticks_ms()
+        elapsed_ms = _ticks_diff(now_ms, self.remote_bands_ms)
+        if elapsed_ms < 0:
+            elapsed_ms = 0
+        f_pos = (elapsed_ms * self.remote_bands_fps) / 1000.0
+        if f_pos >= n_frames - 1:
+            idx0 = n_frames - 1
+            idx1 = idx0
+            frac = 0.0
+        else:
+            idx0 = int(f_pos)
+            idx1 = idx0 + 1
+            frac = f_pos - idx0
+
+        off0 = idx0 * 16
+        off1 = idx1 * 16
+        out = self._interp_bands
+        inv255 = 1.0 / 255.0
+        if frac <= 0.0:
+            for i in range(16):
+                out[i] = seq[off0 + i] * inv255
+        else:
+            one_m = 1.0 - frac
+            for i in range(16):
+                out[i] = (seq[off0 + i] * one_m + seq[off1 + i] * frac) * inv255
+        return out
 
     def interpolated_position(self, now_ms=None):
         if self.position_sec is None:
@@ -736,7 +792,7 @@ class SyncClient:
                         return None
 
                     stage = "parse"
-                    if len(buf) > 1024:
+                    if len(buf) > 4096 or (hasattr(gc, "mem_free") and gc.mem_free() < 32768):
                         gc.collect()
                     status, resp_headers, resp_body = parse_http_response(buf)
                     buf = None

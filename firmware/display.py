@@ -113,6 +113,15 @@ FONT_3X5 = {
     "•": ("000", "010", "111", "010", "000"),
 }
 
+_FONT_3X5_BITS = {
+    ch: tuple(
+        (4 if row[0] == "1" else 0) | (2 if row[1] == "1" else 0) | (1 if row[2] == "1" else 0)
+        for row in glyph
+    )
+    for ch, glyph in FONT_3X5.items()
+}
+_SPACE_GLYPH_BITS = _FONT_3X5_BITS[" "]
+
 
 def _clamp8(v):
     if v <= 0:
@@ -261,6 +270,168 @@ def wrap_text_3x5(text, max_chars=8, max_lines=3):
     return lines
 
 
+def _split_long_word_3x5(word, max_chars=8):
+    """Split a word > max_chars into <= max_chars chunks, hyphenating when needed."""
+    if len(word) <= max_chars:
+        return [word]
+
+    best_idx = -1
+    best_dist = len(word)
+    mid = len(word) / 2.0
+    for idx, ch in enumerate(word):
+        if ch in ("-", "/") and 0 < idx < len(word) - 1:
+            left_len = idx + 1
+            right_len = len(word) - left_len
+            if left_len <= max_chars and (left_len >= 3 or right_len <= max_chars):
+                dist = abs(left_len - mid)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_idx = idx
+    if best_idx != -1:
+        left = word[: best_idx + 1]
+        right = word[best_idx + 1 :]
+        return [left] + _split_long_word_3x5(right, max_chars=max_chars)
+
+    step_max = max(1, max_chars - 1)
+    n_chunks = max(2, ((len(word) - 1) + step_max - 1) // step_max)
+    base, rem = divmod(len(word), n_chunks)
+    sizes = []
+    for i in range(n_chunks):
+        sz = base + (1 if i < rem else 0)
+        if i < n_chunks - 1 and sz > step_max:
+            sz = step_max
+        sizes.append(sz)
+    diff = len(word) - sum(sizes)
+    if diff > 0:
+        sizes[-1] += diff
+
+    chunks = []
+    pos = 0
+    for i, sz in enumerate(sizes):
+        part = word[pos : pos + sz]
+        pos += sz
+        if i < n_chunks - 1:
+            part += "-"
+        chunks.append(part)
+    return chunks
+
+
+def _split_static_segments(clean_text):
+    """Split cleaned uppercase text into (segment_text, is_bracketed) pairs."""
+    raw_parts = []
+    buf = []
+    depth = 0
+    open_ch = ""
+    close_ch = ""
+    for ch in clean_text:
+        if depth == 0 and ch in ("(", "["):
+            if buf:
+                part = "".join(buf).strip()
+                if part:
+                    raw_parts.append((part, False))
+                buf = []
+            depth = 1
+            open_ch = ch
+            close_ch = ")" if ch == "(" else "]"
+            buf.append(ch)
+        elif depth > 0:
+            buf.append(ch)
+            if ch == open_ch:
+                depth += 1
+            elif ch == close_ch:
+                depth -= 1
+                if depth == 0:
+                    part = "".join(buf).strip()
+                    if part:
+                        raw_parts.append((part, True))
+                    buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        part = "".join(buf).strip()
+        if part:
+            raw_parts.append((part, depth > 0))
+
+    segments = []
+    for part, is_bracketed in raw_parts:
+        if is_bracketed:
+            segments.append((part, True))
+            continue
+        trimmed = part
+        if trimmed.startswith("- "):
+            trimmed = trimmed[2:].strip()
+        if trimmed.endswith(" -"):
+            trimmed = trimmed[:-2].strip()
+        if not trimmed or trimmed == "-":
+            continue
+        for sub in trimmed.split(" - "):
+            sub = sub.strip()
+            if sub and sub != "-":
+                segments.append((sub, False))
+    return segments
+
+
+def _pack_short_words(words, max_chars):
+    lines = []
+    current = ""
+    for w in words:
+        if not current:
+            current = w
+        elif len(current) + 1 + len(w) <= max_chars:
+            current = current + " " + w
+        else:
+            lines.append(current)
+            current = w
+    if current:
+        lines.append(current)
+    return lines
+
+
+def build_static_cards_3x5(text, max_chars=8):
+    """Group text into clean 1-2 line cards without awkward mid-word or subtitle cuts."""
+    clean = " ".join((text or "").strip().upper().split())
+    if not clean:
+        return []
+
+    cards = []
+    last_card_mergeable = False
+    for seg_text, is_bracketed in _split_static_segments(clean):
+        words = seg_text.split(" ")
+        has_long = any(len(w) > max_chars for w in words)
+        if not has_long:
+            lines = _pack_short_words(words, max_chars)
+            if is_bracketed and len(lines) == 1 and last_card_mergeable and len(cards[-1]) == 1:
+                cards[-1].append(lines[0])
+                last_card_mergeable = False
+            else:
+                for i in range(0, len(lines), 2):
+                    cards.append(lines[i : i + 2])
+                last_card_mergeable = bool(cards) and len(cards[-1]) == 1
+            continue
+
+        run = []
+        for w in words:
+            if len(w) <= max_chars:
+                run.append(w)
+            else:
+                if run:
+                    run_lines = _pack_short_words(run, max_chars)
+                    for i in range(0, len(run_lines), 2):
+                        cards.append(run_lines[i : i + 2])
+                    run = []
+                word_lines = _split_long_word_3x5(w, max_chars=max_chars)
+                for i in range(0, len(word_lines), 2):
+                    cards.append(word_lines[i : i + 2])
+                last_card_mergeable = False
+        if run:
+            run_lines = _pack_short_words(run, max_chars)
+            for i in range(0, len(run_lines), 2):
+                cards.append(run_lines[i : i + 2])
+            last_card_mergeable = bool(cards) and len(cards[-1]) == 1
+
+    return cards
+
+
 def rotate_xy(x, y, rotation):
     """Map logical (x, y) on 32x32 panel to rotated coordinates (0/90/180/270)."""
     rot = rotation % 360
@@ -376,24 +547,75 @@ class Matrix32Canvas:
         shadow=False,
         alpha=1.0,
     ):
-        if alpha <= 0.0:
+        if alpha <= 0.0 or not text:
             return
-        cursor = x
-        space_glyph = FONT_3X5[" "]
-        for ch in text.upper():
-            glyph = FONT_3X5.get(ch, space_glyph)
-            for row_idx, row in enumerate(glyph):
+        if clip_x0 < 0:
+            clip_x0 = 0
+        if clip_x1 > MATRIX_WIDTH:
+            clip_x1 = MATRIX_WIDTH
+        if x >= clip_x1 or clip_x0 >= clip_x1 or y >= MATRIX_HEIGHT or y + 5 <= 0:
+            return
+
+        start_idx = (clip_x0 - x - 3) // 4 + 1 if x + 3 <= clip_x0 else 0
+        if start_idx >= len(text):
+            return
+        cursor = x + start_idx * 4
+        end_idx = start_idx + (clip_x1 - cursor + 3) // 4
+        if end_idx > len(text):
+            end_idx = len(text)
+        visible = text[start_idx:end_idx].upper()
+
+        glyph_map = _FONT_3X5_BITS
+        space_bits = _SPACE_GLYPH_BITS
+        if alpha >= 0.999 and not shadow:
+            buf = self.buf
+            r = _clamp8(rgb[0])
+            g = _clamp8(rgb[1])
+            b = _clamp8(rgb[2])
+            for ch in visible:
+                bits = glyph_map.get(ch, space_bits)
+                for row_idx in range(5):
+                    py = y + row_idx
+                    if 0 <= py < MATRIX_HEIGHT:
+                        row_bits = bits[row_idx]
+                        if row_bits:
+                            row_base = py * MATRIX_WIDTH
+                            if (row_bits & 4) and clip_x0 <= cursor < clip_x1:
+                                idx = (row_base + cursor) * 3
+                                buf[idx] = r
+                                buf[idx + 1] = g
+                                buf[idx + 2] = b
+                            px1 = cursor + 1
+                            if (row_bits & 2) and clip_x0 <= px1 < clip_x1:
+                                idx = (row_base + px1) * 3
+                                buf[idx] = r
+                                buf[idx + 1] = g
+                                buf[idx + 2] = b
+                            px2 = cursor + 2
+                            if (row_bits & 1) and clip_x0 <= px2 < clip_x1:
+                                idx = (row_base + px2) * 3
+                                buf[idx] = r
+                                buf[idx + 1] = g
+                                buf[idx + 2] = b
+                cursor += 4
+            return
+
+        for ch in visible:
+            bits = glyph_map.get(ch, space_bits)
+            for row_idx in range(5):
                 py = y + row_idx
                 if py < 0 or py >= MATRIX_HEIGHT:
                     continue
-                for col_idx, bit in enumerate(row):
-                    if bit != "1":
-                        continue
-                    px = cursor + col_idx
-                    if clip_x0 <= px < clip_x1:
-                        if shadow and px + 1 < clip_x1 and py + 1 < MATRIX_HEIGHT:
-                            self.set_pixel(px + 1, py + 1, (0, 0, 0), alpha=0.55 * alpha)
-                        self.set_pixel(px, py, rgb, alpha=alpha)
+                row_bits = bits[row_idx]
+                if not row_bits:
+                    continue
+                for col_idx in range(3):
+                    if row_bits & (4 >> col_idx):
+                        px = cursor + col_idx
+                        if clip_x0 <= px < clip_x1:
+                            if shadow and px + 1 < clip_x1 and py + 1 < MATRIX_HEIGHT:
+                                self.set_pixel(px + 1, py + 1, (0, 0, 0), alpha=0.55 * alpha)
+                            self.set_pixel(px, py, rgb, alpha=alpha)
             cursor += 4
 
     def draw_centered_text(
@@ -440,15 +662,16 @@ class Matrix32Canvas:
         offset = int(elapsed_sec * speed_px_per_sec) % cycle_px
         start_x = clip_x0 - offset
         self.draw_text(loop_text, start_x, y, rgb, clip_x0=clip_x0, clip_x1=clip_x1, shadow=shadow)
-        self.draw_text(
-            loop_text,
-            start_x + cycle_px,
-            y,
-            rgb,
-            clip_x0=clip_x0,
-            clip_x1=clip_x1,
-            shadow=shadow,
-        )
+        if start_x + cycle_px < clip_x1:
+            self.draw_text(
+                loop_text,
+                start_x + cycle_px,
+                y,
+                rgb,
+                clip_x0=clip_x0,
+                clip_x1=clip_x1,
+                shadow=shadow,
+            )
 
     def get_brightness_lut(self, factor):
         if factor < 0.05:
@@ -570,6 +793,8 @@ if _HAS_NATIVE:
         set_pen = g.set_pen
         pixel = g.pixel
         last_key = -1
+        last_fg_key = -1
+        last_fg_pen = black_pen
         for i in range(count):
             px = dirty_px[i]
             idx = px * 3
@@ -582,7 +807,10 @@ if _HAS_NATIVE:
                 if key == 0:
                     set_pen(black_pen)
                 else:
-                    set_pen(create_pen(r, gc, b))
+                    if key != last_fg_key:
+                        last_fg_key = key
+                        last_fg_pen = create_pen(r, gc, b)
+                    set_pen(last_fg_pen)
             y = px >> 5
             x = px & 31
             if rot == 0:
@@ -626,6 +854,8 @@ else:
         set_pen = g.set_pen
         pixel = g.pixel
         last_key = -1
+        last_fg_key = -1
+        last_fg_pen = black_pen
         for i in range(count):
             px = dirty_px[i]
             idx = px * 3
@@ -635,7 +865,13 @@ else:
             key = (r << 16) | (gc << 8) | b
             if key != last_key:
                 last_key = key
-                set_pen(black_pen if key == 0 else create_pen(r, gc, b))
+                if key == 0:
+                    set_pen(black_pen)
+                else:
+                    if key != last_fg_key:
+                        last_fg_key = key
+                        last_fg_pen = create_pen(r, gc, b)
+                    set_pen(last_fg_pen)
             y = px >> 5
             x = px & 31
             if rot == 0:
@@ -1294,13 +1530,14 @@ class MatrixDisplay:
             return
 
         cards = []
-        title_lines = wrap_text_3x5(title_clean, max_chars=8, max_lines=None) or ["MUSIC"]
-        for i in range(0, len(title_lines), 2):
-            cards.append((title_lines[i : i + 2], (255, 255, 255), 3.4))
+        title_cards = build_static_cards_3x5(title_clean, max_chars=8) or [["MUSIC"]]
+        for card_lines in title_cards:
+            dur = 3.4 if len(card_lines) > 1 else 2.4
+            cards.append((card_lines, (255, 255, 255), dur))
 
-        artist_lines = wrap_text_3x5(artist_clean, max_chars=8, max_lines=None) or ["ARTIST"]
-        for i in range(0, len(artist_lines), 2):
-            cards.append((artist_lines[i : i + 2], accent, 2.8))
+        artist_cards = build_static_cards_3x5(artist_clean, max_chars=8) or [["ARTIST"]]
+        for card_lines in artist_cards:
+            cards.append((card_lines, accent, 2.8))
 
         total_dur = 0.0
         for _, _, dur in cards:

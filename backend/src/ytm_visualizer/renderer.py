@@ -161,6 +161,168 @@ def wrap_text_3x5(text: str, max_chars: int = 8, max_lines: int | None = 3) -> l
     return lines
 
 
+def _split_long_word_3x5(word: str, max_chars: int = 8) -> list[str]:
+    """Split a word > max_chars into <= max_chars chunks, hyphenating when needed."""
+    if len(word) <= max_chars:
+        return [word]
+
+    best_idx = -1
+    best_dist = float(len(word))
+    mid = len(word) / 2.0
+    for idx, ch in enumerate(word):
+        if ch in ("-", "/") and 0 < idx < len(word) - 1:
+            left_len = idx + 1
+            right_len = len(word) - left_len
+            if left_len <= max_chars and (left_len >= 3 or right_len <= max_chars):
+                dist = abs(left_len - mid)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_idx = idx
+    if best_idx != -1:
+        left = word[: best_idx + 1]
+        right = word[best_idx + 1 :]
+        return [left] + _split_long_word_3x5(right, max_chars=max_chars)
+
+    step_max = max(1, max_chars - 1)
+    n_chunks = max(2, ((len(word) - 1) + step_max - 1) // step_max)
+    base, rem = divmod(len(word), n_chunks)
+    sizes: list[int] = []
+    for i in range(n_chunks):
+        sz = base + (1 if i < rem else 0)
+        if i < n_chunks - 1 and sz > step_max:
+            sz = step_max
+        sizes.append(sz)
+    diff = len(word) - sum(sizes)
+    if diff > 0:
+        sizes[-1] += diff
+
+    chunks: list[str] = []
+    pos = 0
+    for i, sz in enumerate(sizes):
+        part = word[pos : pos + sz]
+        pos += sz
+        if i < n_chunks - 1:
+            part += "-"
+        chunks.append(part)
+    return chunks
+
+
+def _split_static_segments(clean_text: str) -> list[tuple[str, bool]]:
+    """Split cleaned uppercase text into (segment_text, is_bracketed) pairs."""
+    raw_parts: list[tuple[str, bool]] = []
+    buf: list[str] = []
+    depth = 0
+    open_ch = ""
+    close_ch = ""
+    for ch in clean_text:
+        if depth == 0 and ch in ("(", "["):
+            if buf:
+                part = "".join(buf).strip()
+                if part:
+                    raw_parts.append((part, False))
+                buf = []
+            depth = 1
+            open_ch = ch
+            close_ch = ")" if ch == "(" else "]"
+            buf.append(ch)
+        elif depth > 0:
+            buf.append(ch)
+            if ch == open_ch:
+                depth += 1
+            elif ch == close_ch:
+                depth -= 1
+                if depth == 0:
+                    part = "".join(buf).strip()
+                    if part:
+                        raw_parts.append((part, True))
+                    buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        part = "".join(buf).strip()
+        if part:
+            raw_parts.append((part, depth > 0))
+
+    segments: list[tuple[str, bool]] = []
+    for part, is_bracketed in raw_parts:
+        if is_bracketed:
+            segments.append((part, True))
+            continue
+        trimmed = part
+        if trimmed.startswith("- "):
+            trimmed = trimmed[2:].strip()
+        if trimmed.endswith(" -"):
+            trimmed = trimmed[:-2].strip()
+        if not trimmed or trimmed == "-":
+            continue
+        for sub in trimmed.split(" - "):
+            sub = sub.strip()
+            if sub and sub != "-":
+                segments.append((sub, False))
+    return segments
+
+
+def _pack_short_words(words: list[str], max_chars: int) -> list[str]:
+    lines: list[str] = []
+    current = ""
+    for w in words:
+        if not current:
+            current = w
+        elif len(current) + 1 + len(w) <= max_chars:
+            current = f"{current} {w}"
+        else:
+            lines.append(current)
+            current = w
+    if current:
+        lines.append(current)
+    return lines
+
+
+def build_static_cards_3x5(text: str, max_chars: int = 8) -> list[list[str]]:
+    """Group text into clean 1-2 line cards without awkward mid-word or subtitle cuts."""
+    clean = " ".join((text or "").strip().upper().split())
+    if not clean:
+        return []
+
+    cards: list[list[str]] = []
+    last_card_mergeable = False
+    for seg_text, is_bracketed in _split_static_segments(clean):
+        words = seg_text.split(" ")
+        has_long = any(len(w) > max_chars for w in words)
+        if not has_long:
+            lines = _pack_short_words(words, max_chars)
+            if is_bracketed and len(lines) == 1 and last_card_mergeable and len(cards[-1]) == 1:
+                cards[-1].append(lines[0])
+                last_card_mergeable = False
+            else:
+                for i in range(0, len(lines), 2):
+                    cards.append(lines[i : i + 2])
+                last_card_mergeable = bool(cards) and len(cards[-1]) == 1
+            continue
+
+        run: list[str] = []
+        for w in words:
+            if len(w) <= max_chars:
+                run.append(w)
+            else:
+                if run:
+                    run_lines = _pack_short_words(run, max_chars)
+                    for i in range(0, len(run_lines), 2):
+                        cards.append(run_lines[i : i + 2])
+                    run = []
+                word_lines = _split_long_word_3x5(w, max_chars=max_chars)
+                for i in range(0, len(word_lines), 2):
+                    cards.append(word_lines[i : i + 2])
+                last_card_mergeable = False
+        if run:
+            run_lines = _pack_short_words(run, max_chars)
+            for i in range(0, len(run_lines), 2):
+                cards.append(run_lines[i : i + 2])
+            last_card_mergeable = bool(cards) and len(cards[-1]) == 1
+
+    return cards
+
+
 class Matrix32Canvas:
     """Reusable 32x32 RGB888 software framebuffer."""
 
@@ -911,13 +1073,14 @@ class MatrixRenderer:
             return
 
         cards: list[tuple[list[str], tuple[int, int, int], float]] = []
-        title_lines = wrap_text_3x5(title_clean, max_chars=8, max_lines=None) or ["MUSIC"]
-        for i in range(0, len(title_lines), 2):
-            cards.append((title_lines[i : i + 2], (255, 255, 255), 3.4))
+        title_cards = build_static_cards_3x5(title_clean, max_chars=8) or [["MUSIC"]]
+        for card_lines in title_cards:
+            dur = 3.4 if len(card_lines) > 1 else 2.4
+            cards.append((card_lines, (255, 255, 255), dur))
 
-        artist_lines = wrap_text_3x5(artist_clean, max_chars=8, max_lines=None) or ["ARTIST"]
-        for i in range(0, len(artist_lines), 2):
-            cards.append((artist_lines[i : i + 2], accent, 2.8))
+        artist_cards = build_static_cards_3x5(artist_clean, max_chars=8) or [["ARTIST"]]
+        for card_lines in artist_cards:
+            cards.append((card_lines, accent, 2.8))
 
         total_dur = sum(dur for _, _, dur in cards)
         pos = t_sec % total_dur

@@ -667,13 +667,15 @@ class VisualizerController:
             art_b64 = base64.b64encode(artwork.rgb32).decode("ascii")
 
         remote_bands: list[float] | None = None
+        remote_bands_seq_b64: str | None = None
+        remote_bands_fps: int | None = None
         remote_audio_source: str | None = None
         if (
             settings.display_mode == DisplayMode.VISUALIZER
             and np.active
             and np.player_state in {PlayerState.PLAYING, PlayerState.BUFFERING}
         ):
-            bands, is_real_fft = self.remote_audio.get_bands(
+            band_seq, is_real_fft = self.remote_audio.get_band_sequence(
                 active=np.active,
                 player_state=np.player_state,
                 content_id=np.content_id,
@@ -682,8 +684,15 @@ class VisualizerController:
                 position_sec=np.position_sec,
                 t_sec=t_sec,
                 allow_precompute=(settings.source == SourceMode.CAST),
+                num_frames=18,
+                fps=30,
             )
-            remote_bands = [round(v, 3) for v in bands]
+            remote_bands = [round(v, 3) for v in band_seq[0]]
+            packed = bytes(
+                int(max(0.0, min(1.0, v)) * 255.0 + 0.5) for frame in band_seq for v in frame
+            )
+            remote_bands_seq_b64 = base64.b64encode(packed).decode("ascii")
+            remote_bands_fps = 30
             remote_audio_source = "ytm_fft" if is_real_fft else "procedural"
 
         return DeviceNowPlayingPayload(
@@ -708,6 +717,8 @@ class VisualizerController:
             palette=np.palette.as_lists(),
             artwork_rgb888_b64=art_b64,
             remote_bands=remote_bands,
+            remote_bands_seq_b64=remote_bands_seq_b64,
+            remote_bands_fps=remote_bands_fps,
             remote_audio_source=remote_audio_source,
             overlay=overlay,
         )

@@ -436,3 +436,63 @@ class RemoteAudioSyncManager:
             thread.start()
 
         return (generate_procedural_bands(track_key, title, artist, pos, player_state), False)
+
+    def get_band_sequence(
+        self,
+        active: bool,
+        player_state: PlayerState,
+        content_id: str | None,
+        title: str,
+        artist: str,
+        position_sec: float | None,
+        t_sec: float = 0.0,
+        allow_precompute: bool = True,
+        num_frames: int = 18,
+        fps: int = 30,
+    ) -> tuple[list[list[float]], bool]:
+        """Return `(num_frames_x_16_bands, is_real_fft)` spaced by `1/fps` from `position_sec`."""
+        n_frames = max(1, int(num_frames))
+        step_sec = 1.0 / max(1, int(fps))
+        if not active or player_state not in {PlayerState.PLAYING, PlayerState.BUFFERING}:
+            return ([[0.0] * NUM_BANDS for _ in range(n_frames)], False)
+
+        vid = extract_youtube_video_id(content_id)
+        if vid:
+            track_key = f"yt:{vid}"
+        else:
+            track_key = f"meta:{artist.strip().lower()}|{title.strip().lower()}"
+
+        pos = float(position_sec) if position_sec is not None else max(0.0, float(t_sec))
+
+        should_spawn = False
+        with self._lock:
+            cached = self._cache.get(track_key)
+            if cached is not None:
+                self._cache.move_to_end(track_key)
+                base_pos = pos + self.latency_offset_sec
+                seq = [cached.sample_at(base_pos + i * step_sec) for i in range(n_frames)]
+                return (seq, True)
+
+            if (
+                self.enabled
+                and allow_precompute
+                and track_key not in self._in_flight
+                and time.monotonic() >= self._failed_until.get(track_key, 0.0)
+            ):
+                self._in_flight.add(track_key)
+                should_spawn = True
+
+        if should_spawn:
+            thread = threading.Thread(
+                target=self._worker,
+                args=(track_key, content_id, title, artist),
+                daemon=True,
+                name=f"audio-sync-{track_key[:16]}",
+            )
+            thread.start()
+
+        seq = [
+            generate_procedural_bands(track_key, title, artist, pos + i * step_sec, player_state)
+            for i in range(n_frames)
+        ]
+        return (seq, False)

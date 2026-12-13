@@ -4,8 +4,10 @@ from display import (
     COLOR_THEME_ORDER,
     DISPLAY_MODE_ORDER,
     FRAME_BYTE_LEN,
+    Matrix32Canvas,
     MatrixDisplay,
     VISUALIZER_STYLE_ORDER,
+    build_static_cards_3x5,
     next_brightness_level,
     next_color_theme,
     next_display_mode,
@@ -92,14 +94,16 @@ def test_visualizer_pure_black_static_cards_scroll_and_paused_icon():
 
 def test_static_track_cards_do_not_truncate_long_titles():
     title = "Do They Know It's Christmas? (1984 Version)"
-    assert wrap_text_3x5(title, max_chars=8, max_lines=None) == [
-        "DO THEY",
-        "KNOW",
-        "IT'S",
-        "CHRIS",
-        "TMAS?",
-        "(1984",
-        "VERSION)",
+    assert build_static_cards_3x5(title) == [
+        ["DO THEY", "KNOW"],
+        ["IT'S"],
+        ["CHRIS-", "TMAS?"],
+        ["(1984", "VERSION)"],
+    ]
+    assert build_static_cards_3x5("Heroes (Live)") == [["HEROES", "(LIVE)"]]
+    assert build_static_cards_3x5("Spider-Man - 2022 Remaster") == [
+        ["SPIDER-", "MAN"],
+        ["2022", "REMASTER"],
     ]
 
     disp = MatrixDisplay()
@@ -121,12 +125,36 @@ def test_static_track_cards_do_not_truncate_long_titles():
     }
     bands = [0.4] * 16
     regions = []
-    for t_sec in (1.5, 5.0, 8.5, 11.5, 15.0):
+    for t_sec in (1.7, 4.6, 7.5, 10.9, 14.0):
         frame = disp.render_frame(state, bands=bands, peaks=bands, t_sec=t_sec)
         text_region = frame[: 12 * 32 * 3]
         assert any(b > 0 for b in text_region)
         regions.append(text_region)
     assert len(set(regions)) == 5
+
+
+def test_draw_text_clipping_and_marquee_wraparound():
+    canvas = Matrix32Canvas()
+    # Partial left clip at x=-2: 'A' ("010", "101", "111", "101", "101") only shows col 2 at x=0
+    canvas.draw_text("AB", -2, 0, (255, 255, 255))
+    assert _px(canvas.buf, 0, 0) == (0, 0, 0)
+    assert _px(canvas.buf, 0, 1) == (255, 255, 255)
+    assert _px(canvas.buf, 2, 0) == (255, 255, 255)
+
+    # Completely off-screen text leaves canvas untouched
+    canvas.clear()
+    canvas.draw_text("OFFSCREEN", -40, 0, (255, 0, 0))
+    canvas.draw_text("OFFSCREEN", 32, 0, (255, 0, 0))
+    assert all(b == 0 for b in canvas.buf)
+
+    # Marquee renders non-empty frames across initial and wrap-around offsets
+    frames = []
+    for t_sec in (0.0, 2.5, 6.0):
+        canvas.clear()
+        canvas.draw_marquee_text("DO THEY KNOW IT'S CHRISTMAS?", 1, (255, 255, 255), t_sec, speed_px_per_sec=11.5)
+        assert any(b > 0 for b in canvas.buf)
+        frames.append(bytes(canvas.buf))
+    assert len(set(frames)) == 3
 
 
 def test_visualizer_only_renders_full_height_bars_even_when_idle():

@@ -23,7 +23,7 @@ from sync_client import DeviceState, SyncClient
 DEFAULT_CONFIG_PATH = "/config.json"
 FIRMWARE_VERSION = "0.1.0"
 POLL_INTERVAL_SEC = 2.0
-FAST_POLL_INTERVAL_SEC = 0.1
+FAST_POLL_INTERVAL_SEC = 0.2
 MDNS_RETRY_MS = 10000
 TARGET_FRAME_MS = 16
 
@@ -541,7 +541,7 @@ class MatrixApp:
             ):
                 if self.state.has_fresh_remote_bands(now_ms):
                     bands, peaks = self.audio.apply_external_bands(
-                        self.state.remote_bands, dt=dt, copy=False
+                        self.state.sample_remote_bands(now_ms), dt=dt, copy=False
                     )
                 else:
                     bands, peaks = self.audio.step(dt=dt, copy=False)
@@ -672,7 +672,7 @@ class MatrixApp:
                             self.state.apply_registration(reg)
 
             poll_count += 1
-            if poll_count % 20 == 0:
+            if poll_count % 20 == 0 and (not hasattr(gc, "mem_free") or gc.mem_free() < 40960):
                 gc.collect()
 
             if self._fail_streak >= 3:

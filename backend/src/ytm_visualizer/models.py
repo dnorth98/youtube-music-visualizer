@@ -223,6 +223,8 @@ class DeviceNowPlayingPayload(BaseModel):
     palette: list[list[int]]
     artwork_rgb888_b64: str | None = None
     remote_bands: list[float] | None = None
+    remote_bands_seq_b64: str | None = None
+    remote_bands_fps: int | None = None
     remote_audio_source: str | None = None
     overlay: SpeakerOverlay | None = None
 

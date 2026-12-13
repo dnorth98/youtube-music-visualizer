@@ -1203,6 +1203,39 @@ def test_matrix_app_mic_gating_between_visualizer_and_visualizer_only(monkeypatc
     assert _run_one_frame("VISUALIZER", "PLAYING", True, None, age_ms=0) == "step"
     assert _run_one_frame("VISUALIZER", "PLAYING", True, bands, age_ms=5000) == "step"
     assert _run_one_frame("VISUALIZER_ONLY", "PLAYING", True, bands, age_ms=0) == "step"
+
+
+def test_device_state_remote_bands_seq_interpolation():
+    import base64
+
+    state = DeviceState()
+    f0 = [0] * 16
+    f1 = [255] * 16
+    seq_b64 = base64.b64encode(bytes(f0 + f1)).decode("ascii")
+    state.apply_now_playing(
+        {
+            "active": True,
+            "state": "PLAYING",
+            "remote_bands": [0.0] * 16,
+            "remote_bands_seq_b64": seq_b64,
+            "remote_bands_fps": 20,
+        },
+        now_ms=1000,
+    )
+    assert state.has_fresh_remote_bands(now_ms=1000) is True
+    assert state.sample_remote_bands(now_ms=1000)[0] == 0.0
+    # At 20 fps, frame 1 is at +50 ms; +25 ms is the exact midpoint (0.5)
+    assert abs(state.sample_remote_bands(now_ms=1025)[0] - 0.5) < 1e-6
+    # Past the end of the 2-frame sequence clamps to frame 1 (1.0)
+    assert state.sample_remote_bands(now_ms=1200)[0] == 1.0
+
+    # Fallback to remote_bands when sequence is absent
+    state.apply_now_playing(
+        {"active": True, "state": "PLAYING", "remote_bands": [0.25] * 16},
+        now_ms=2000,
+    )
+    assert state.remote_bands_seq is None
+    assert state.sample_remote_bands(now_ms=2000) == [0.25] * 16
     assert _run_one_frame("VISUALIZER", "PAUSED", True, bands, age_ms=0) == "decay"
 
 

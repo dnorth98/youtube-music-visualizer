@@ -182,5 +182,38 @@ def test_controller_device_payload_and_render_frame_include_remote_bands(tmp_pat
     assert payload.remote_audio_source == "procedural"
     assert all(0.0 <= v <= 1.0 for v in payload.remote_bands)
 
+    assert payload.remote_bands_seq_b64 is not None
+    assert payload.remote_bands_fps == 30
+    import base64
+
+    raw_seq = base64.b64decode(payload.remote_bands_seq_b64)
+    assert len(raw_seq) == 18 * 16
+    for i in range(16):
+        assert abs(raw_seq[i] / 255.0 - payload.remote_bands[i]) <= (1.0 / 255.0 + 1e-3)
+
     rgb, _t, _snap = ctrl.render_frame()
     assert len(rgb) == 32 * 32 * 3
+
+
+def test_remote_audio_sync_manager_get_band_sequence_cached_fft():
+    mgr = RemoteAudioSyncManager(enabled=True, latency_offset_sec=0.0)
+    frames = np.zeros((60, 16), dtype=np.float32)
+    frames[:, 0] = np.linspace(0.0, 1.0, 60, dtype=np.float32)
+    mgr._cache["yt:dQw4w9WgXcQ"] = PrecomputedTrackFFT(
+        track_key="yt:dQw4w9WgXcQ", fps=30, frames=frames
+    )
+
+    seq, is_real = mgr.get_band_sequence(
+        active=True,
+        player_state=PlayerState.PLAYING,
+        content_id="https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+        title="Song",
+        artist="Artist",
+        position_sec=0.0,
+        num_frames=6,
+        fps=30,
+    )
+    assert is_real is True
+    assert len(seq) == 6
+    assert all(len(f) == 16 for f in seq)
+    assert seq[0][0] < seq[5][0]
