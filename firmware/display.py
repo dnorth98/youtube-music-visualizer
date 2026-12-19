@@ -217,7 +217,7 @@ def next_visualizer_style(current):
 
 
 def next_pixel_art_scene(current, t_sec=0.0, pack="CLASSIC"):
-    """Return `(next_scene, next_index)` cycling the active pack's 9 scenes -> AUTO."""
+    """Return `(next_scene, next_index)` cycling the active pack's scenes -> AUTO."""
     scenes = pixel_art.get_pack_scenes(pack)
     name = (current or "AUTO").strip().upper()
     if name == "AUTO" or name not in scenes:

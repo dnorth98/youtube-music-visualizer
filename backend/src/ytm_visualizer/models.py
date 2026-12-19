@@ -60,6 +60,7 @@ class ColorTheme(str, Enum):
 
 
 class ArtPack(str, Enum):
+    ALL = "ALL"
     CLASSIC = "CLASSIC"
     BROFORCE = "BROFORCE"
     SCIFI = "SCIFI"

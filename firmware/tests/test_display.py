@@ -633,3 +633,42 @@ def test_pixel_art_oom_retry_and_import_error_fallback(monkeypatch):
     finally:
         monkeypatch.undo()
         pixel_art.unload_packs()
+
+
+def test_firmware_art_pack_all_rotates_all_packs_with_single_module_in_ram():
+    import sys
+
+    import display
+    import pixel_art
+
+    disp = display.MatrixDisplay()
+    pack_mods = ("art_classic", "art_broforce", "art_scifi", "art_synthwave")
+    pixel_art.unload_packs()
+    try:
+        for idx, expected_mod in (
+            (0, "art_classic"),
+            (9, "art_broforce"),
+            (18, "art_scifi"),
+            (27, "art_synthwave"),
+        ):
+            buf = bytes(
+                disp.render_frame(
+                    {
+                        "active": False,
+                        "display_mode": "PIXEL_ART",
+                        "art_pack": "ALL",
+                        "pixel_art_scene": "AUTO",
+                        "brightness": 1.0,
+                    },
+                    [0.0] * 16,
+                    t_sec=idx * 12.0 + 0.5,
+                )
+            )
+            assert any(b > 0 for b in buf)
+            loaded = [m for m in pack_mods if m in sys.modules]
+            assert loaded == [expected_mod]
+
+        assert display.next_pixel_art_scene("BREAKOUT", 0.0, pack="ALL") == ("RAMBRO", 10)
+        assert display.next_pixel_art_scene("KITT_SCANNER", 0.0, pack="ALL") == ("AUTO", 0)
+    finally:
+        pixel_art.unload_packs()

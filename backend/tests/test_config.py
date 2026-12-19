@@ -106,6 +106,9 @@ def test_env_overrides_apply_valid_and_ignore_invalid(monkeypatch, tmp_path: Pat
     assert overridden.audio_mode == AudioMode.OFF
     assert overridden.selected_speaker_id == "Living-Room"
 
+    all_env = apply_env_overrides(base, environ={"YTM_VIZ_ART_PACK": "all"})
+    assert all_env.art_pack == ArtPack.ALL
+
     # Invalid values are ignored without crashing; "auto" clears speaker selection
     safe = apply_env_overrides(
         overridden,

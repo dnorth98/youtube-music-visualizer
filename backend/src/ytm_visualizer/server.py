@@ -46,6 +46,7 @@ from .models import (
 )
 from .pixel_art import (
     ART_PACK_CATALOG,
+    CONCRETE_ART_PACKS,
     get_pack_catalog,
     get_pack_scenes,
     pack_for_scene,
@@ -307,9 +308,10 @@ class VisualizerController:
                 art_changed = update.pixel_art_scene != self.settings.pixel_art_scene
                 self.settings.pixel_art_scene = update.pixel_art_scene
                 if "art_pack" not in fields:
-                    owner = pack_for_scene(update.pixel_art_scene)
-                    if owner is not None:
-                        self.settings.art_pack = owner
+                    if update.pixel_art_scene not in get_pack_scenes(self.settings.art_pack):
+                        owner = pack_for_scene(update.pixel_art_scene)
+                        if owner is not None:
+                            self.settings.art_pack = owner
                 if (
                     art_changed
                     and self.settings.display_mode == DisplayMode.PIXEL_ART
@@ -784,24 +786,31 @@ class VisualizerController:
             if isinstance(cache_map, dict) and target_pack in cache_map:
                 return cache_map[target_pack]
 
-        previews: list[dict[str, Any]] = []
-        sample_times = [i * 0.8 for i in range(10)]
-        for entry in get_pack_catalog(target_pack):
-            scene = PixelArtScene(entry["id"])
-            frames_b64: list[str] = []
-            for t in sample_times:
-                canvas = Matrix32Canvas()
-                render_pixel_art(canvas, scene, t, pack=target_pack)
-                frames_b64.append(base64.b64encode(bytes(canvas.buf)).decode("ascii"))
-            previews.append(
-                {
-                    "id": entry["id"],
-                    "label": entry["label"],
-                    "w": MATRIX_WIDTH,
-                    "h": MATRIX_HEIGHT,
-                    "frames_b64": frames_b64,
-                }
-            )
+        if target_pack == ArtPack.ALL:
+            previews = [
+                entry
+                for sub_pack in CONCRETE_ART_PACKS
+                for entry in self.get_pixel_art_previews(sub_pack)
+            ]
+        else:
+            previews = []
+            sample_times = [i * 0.8 for i in range(10)]
+            for entry in get_pack_catalog(target_pack):
+                scene = PixelArtScene(entry["id"])
+                frames_b64: list[str] = []
+                for t in sample_times:
+                    canvas = Matrix32Canvas()
+                    render_pixel_art(canvas, scene, t, pack=target_pack)
+                    frames_b64.append(base64.b64encode(bytes(canvas.buf)).decode("ascii"))
+                previews.append(
+                    {
+                        "id": entry["id"],
+                        "label": entry["label"],
+                        "w": MATRIX_WIDTH,
+                        "h": MATRIX_HEIGHT,
+                        "frames_b64": frames_b64,
+                    }
+                )
 
         with self._lock:
             cache_map = getattr(self, "_pixel_art_previews_cache", {})

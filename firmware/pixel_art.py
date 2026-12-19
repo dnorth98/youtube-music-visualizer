@@ -54,6 +54,13 @@ PACK_SCENES = {
     ),
 }
 
+ALL_SCENES = (
+    PACK_SCENES["CLASSIC"]
+    + PACK_SCENES["BROFORCE"]
+    + PACK_SCENES["SCIFI"]
+    + PACK_SCENES["SYNTHWAVE"]
+)
+
 SCENE_OSD_LABELS = {
     "AUTO": "AUTO",
     "MARIO": "MARIO",
@@ -107,8 +114,10 @@ _FAILED_PACK_UNTIL_T = 0.0
 
 
 def get_pack_scenes(pack="CLASSIC"):
-    """Return the ordered tuple of 9 scene ids belonging to `pack`."""
+    """Return the ordered tuple of scene ids belonging to `pack`."""
     key = (pack or "CLASSIC").strip().upper()
+    if key == "ALL":
+        return ALL_SCENES
     return PACK_SCENES.get(key, PIXEL_ART_CYCLE)
 
 
@@ -243,7 +252,8 @@ def render_pixel_art(canvas, scene, t_sec, pack="CLASSIC"):
     owner_pack = pack_for_scene(scene)
     active_pack = owner_pack if owner_pack is not None else ((pack or "CLASSIC").strip().upper())
     active = resolve_scene(scene, t_sec, pack=active_pack)
-    mod = _load_pack_module(active_pack, t_sec=t_sec)
+    mod_pack = pack_for_scene(active) or "CLASSIC"
+    mod = _load_pack_module(mod_pack, t_sec=t_sec)
     if mod is not None and mod.render_scene(canvas, active, t_sec):
         return active.lower()
     _render_fallback(canvas, t_sec)

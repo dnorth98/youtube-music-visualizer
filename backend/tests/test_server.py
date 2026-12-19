@@ -482,7 +482,7 @@ def test_art_pack_previews_switching_and_button_a_cycling():
             assert resp.status_code == 200
             data = resp.json()
             assert data["pack"] == pack.value
-            assert len(data["packs"]) == 4
+            assert len(data["packs"]) == 5
             assert len(data["scenes"]) == 9
             assert data["scenes"][0]["id"] == expected_first
             assert len(data["scenes"][0]["frames_b64"]) == 10
@@ -510,3 +510,47 @@ def test_art_pack_previews_switching_and_button_a_cycling():
         assert a_snap["overlay"]["overlay_type"] == "art"
         assert a_snap["overlay"]["mode"] == PixelArtScene.CHOPPER.value
         assert a_snap["overlay"]["total"] == 10
+
+
+def test_art_pack_all_previews_auto_and_cross_pack_cycling():
+    with _make_test_client() as client:
+        resp = client.get("/api/pixel-art/previews?pack=ALL")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["pack"] == ArtPack.ALL.value
+        assert len(data["packs"]) == 5
+        assert len(data["scenes"]) == 36
+        assert data["scenes"][0]["id"] == "MARIO"
+        assert data["scenes"][-1]["id"] == "KITT_SCANNER"
+
+        upd = client.post(
+            "/api/settings",
+            json={"display_mode": "PIXEL_ART", "art_pack": "ALL"},
+        )
+        assert upd.status_code == 200
+        snap = upd.json()
+        assert snap["settings"]["art_pack"] == ArtPack.ALL.value
+        assert snap["settings"]["pixel_art_scene"] == PixelArtScene.AUTO.value
+
+        dev = client.get("/api/device/now-playing").json()
+        assert dev["art_pack"] == ArtPack.ALL.value
+
+        # Pinning a scene while in ALL preserves art_pack == ALL
+        pin = client.post("/api/settings", json={"pixel_art_scene": "BREAKOUT"})
+        assert pin.status_code == 200
+        assert pin.json()["settings"]["art_pack"] == ArtPack.ALL.value
+
+        # Button A steps across pack boundary BREAKOUT -> RAMBRO while keeping ALL
+        a_resp = client.post("/api/hardware/button/a")
+        assert a_resp.status_code == 200
+        a_snap = a_resp.json()
+        assert a_snap["settings"]["art_pack"] == ArtPack.ALL.value
+        assert a_snap["settings"]["pixel_art_scene"] == PixelArtScene.RAMBRO.value
+        assert a_snap["overlay"]["total"] == 37
+
+        # Wrapping from KITT_SCANNER returns to AUTO while keeping ALL
+        client.post("/api/settings", json={"pixel_art_scene": "KITT_SCANNER"})
+        nxt = client.post("/api/pixel-art/next")
+        assert nxt.status_code == 200
+        assert nxt.json()["settings"]["art_pack"] == ArtPack.ALL.value
+        assert nxt.json()["settings"]["pixel_art_scene"] == PixelArtScene.AUTO.value

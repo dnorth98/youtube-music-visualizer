@@ -386,7 +386,7 @@ class MatrixApp:
                     "kind": "art",
                     "mode": next_scene,
                     "index": next_idx,
-                    "total": 10,
+                    "total": len(pixel_art.get_pack_scenes(self.state.art_pack)) + 1,
                     "duration_sec": 1.8,
                     "remaining_sec": 1.8,
                     "expires_ms": now_ms + 1800,

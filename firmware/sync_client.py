@@ -129,7 +129,7 @@ def parse_http_response(raw_bytes):
     return status_code, headers, body
 
 
-VALID_ART_PACKS = ("CLASSIC", "BROFORCE", "SCIFI", "SYNTHWAVE")
+VALID_ART_PACKS = ("ALL", "CLASSIC", "BROFORCE", "SCIFI", "SYNTHWAVE")
 
 
 def _norm_art_pack(val):

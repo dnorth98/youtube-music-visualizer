@@ -34,10 +34,18 @@ PIXEL_ART_CATALOG: tuple[dict[str, str], ...] = (
 )
 
 ART_PACK_CATALOG: tuple[dict[str, str], ...] = (
+    {"id": ArtPack.ALL.value, "label": "All"},
     {"id": ArtPack.CLASSIC.value, "label": "Classic"},
     {"id": ArtPack.BROFORCE.value, "label": "Broforce"},
     {"id": ArtPack.SCIFI.value, "label": "Sci-Fi"},
     {"id": ArtPack.SYNTHWAVE.value, "label": "80s Neon"},
+)
+
+CONCRETE_ART_PACKS: tuple[ArtPack, ...] = (
+    ArtPack.CLASSIC,
+    ArtPack.BROFORCE,
+    ArtPack.SCIFI,
+    ArtPack.SYNTHWAVE,
 )
 
 PACK_SCENES: dict[ArtPack, tuple[PixelArtScene, ...]] = {
@@ -53,6 +61,14 @@ PACK_CATALOG: dict[ArtPack, tuple[dict[str, str], ...]] = {
     ArtPack.SCIFI: tuple({"id": s[0], "label": s[1]} for s in art_pack_scifi.SCENES),
     ArtPack.SYNTHWAVE: tuple({"id": s[0], "label": s[1]} for s in art_pack_synthwave.SCENES),
 }
+
+ALL_PIXEL_ART_SCENES: tuple[PixelArtScene, ...] = tuple(
+    s for p in CONCRETE_ART_PACKS for s in PACK_SCENES[p]
+)
+
+ALL_PIXEL_ART_CATALOG: tuple[dict[str, str], ...] = tuple(
+    item for p in CONCRETE_ART_PACKS for item in PACK_CATALOG[p]
+)
 
 SCENE_OSD_LABELS: dict[str, str] = {
     "AUTO": "AUTO",
@@ -72,12 +88,16 @@ for _pack_mod in (art_pack_broforce, art_pack_scifi, art_pack_synthwave):
 
 
 def get_pack_scenes(pack: ArtPack = ArtPack.CLASSIC) -> tuple[PixelArtScene, ...]:
-    """Return the ordered tuple of 9 scenes belonging to `pack`."""
+    """Return the ordered tuple of scenes belonging to `pack`."""
+    if pack == ArtPack.ALL:
+        return ALL_PIXEL_ART_SCENES
     return PACK_SCENES.get(pack, PIXEL_ART_CYCLE)
 
 
 def get_pack_catalog(pack: ArtPack = ArtPack.CLASSIC) -> tuple[dict[str, str], ...]:
     """Return gallery id/label catalog entries for `pack`."""
+    if pack == ArtPack.ALL:
+        return ALL_PIXEL_ART_CATALOG
     return PACK_CATALOG.get(pack, PIXEL_ART_CATALOG)
 
 

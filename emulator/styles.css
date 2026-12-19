@@ -496,7 +496,6 @@ h1 {
 }
 
 .pack-picker {
-  grid-template-columns: repeat(4, 1fr);
   margin-bottom: 10px;
 }
 
@@ -509,6 +508,11 @@ h1 {
 
 .segmented.three-up { grid-template-columns: repeat(3, 1fr); }
 .segmented.four-up { grid-template-columns: repeat(2, 1fr); }
+.segmented.five-up { grid-template-columns: repeat(3, 1fr); }
+
+@media (min-width: 420px) {
+  .segmented.five-up { grid-template-columns: repeat(5, 1fr); }
+}
 
 @media (min-width: 520px) {
   .segmented.four-up { grid-template-columns: repeat(4, 1fr); }

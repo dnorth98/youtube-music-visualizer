@@ -955,6 +955,8 @@ def test_art_pack_sync_and_pack_scoped_button_a():
     assert state.art_pack == "BROFORCE"
     state.apply_now_playing({"active": False, "state": "IDLE", "art_pack": "SYNTHWAVE"}, now_ms=11000)
     assert state.art_pack == "SYNTHWAVE"
+    state.apply_now_playing({"active": False, "state": "IDLE", "art_pack": "ALL"}, now_ms=11500)
+    assert state.art_pack == "ALL"
 
     # Compact & legacy snapshots both update art_pack
     state.apply_button_snapshot("settings", {"art_pack": "SCIFI", "display_mode": "PIXEL_ART"}, now_ms=12000)

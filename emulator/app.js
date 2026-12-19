@@ -71,6 +71,7 @@
   let galleryCards = [];
   let galleryFrameIndex = 0;
   let loadedGalleryPack = null;
+  let galleryLoadSeq = 0;
   let galleryCache = {};
   let galleryTickerStarted = false;
 
@@ -270,6 +271,7 @@
   }
 
   async function loadArtGallery(packId = null) {
+    const seq = ++galleryLoadSeq;
     const requestedPack = (packId || (currentSettings && currentSettings.art_pack) || "CLASSIC").toUpperCase();
     if (galleryCache[requestedPack]) {
       renderGalleryScenes(requestedPack, galleryCache[requestedPack]);
@@ -280,8 +282,9 @@
         ? `/api/pixel-art/previews?pack=${encodeURIComponent(requestedPack)}`
         : "/api/pixel-art/previews";
       const resp = await fetch(url);
-      if (!resp.ok) return;
+      if (!resp.ok || seq !== galleryLoadSeq) return;
       const data = await resp.json();
+      if (seq !== galleryLoadSeq) return;
       const resolvedPack = (data.pack || requestedPack).toUpperCase();
       const decodedScenes = (data.scenes || []).map((scene) => ({
         id: scene.id,
