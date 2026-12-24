@@ -50,29 +50,30 @@ def _set_px(canvas: Any, x: int, y: int, col: tuple[int, int, int]) -> None:
 
 # 1. Tangled String Lights & Blinking Bulbs
 def _render_string_lights(canvas: Any, t_sec: float) -> None:
-    canvas.fill_rect(0, 0, 32, 32, (2, 4, 14))
+    canvas.fill_rect(0, 0, 32, 32, (0, 0, 0))
     for sx, sy in ((3, 25), (27, 23), (8, 29), (22, 27)):
-        canvas.set_pixel(sx, sy, (45, 55, 85))
+        canvas.set_pixel(sx, sy, (75, 90, 135))
 
     # Top sagging garland cord + lower swagged loop
-    wire_dark = (24, 54, 28)
-    wire_hi = (38, 78, 38)
+    wire_main = (22, 118, 34)
+    wire_dark = (14, 72, 22)
     for x in range(32):
         # Top garland: y=3 at edges -> y=9 in center
         norm = (x - 15.5) / 15.5
         y_top = int(round(9.0 - 6.0 * (norm * norm)))
-        _set_px(canvas, x, y_top, wire_dark)
-        _set_px(canvas, x, y_top + 1, wire_hi)
+        _set_px(canvas, x, y_top, wire_main)
+        if x % 2 == 0:
+            _set_px(canvas, x, y_top - 1, wire_dark)
 
-        # Lower tangled swag loop: y=11..19
-        y_low = int(round(15.0 + 4.0 * math.sin(x * 0.24 + 0.5)))
-        _set_px(canvas, x, y_low, wire_dark)
+        # Lower tangled swag loop: y=14 at edges -> y=19 in center
+        y_low = int(round(19.0 - 5.0 * (norm * norm)))
+        _set_px(canvas, x, y_low, wire_main)
 
     bulb_colors = (
-        (255, 28, 36),    # Red
-        (255, 228, 160),  # Warm-White
-        (24, 225, 68),    # Green
-        (70, 200, 255),   # Ice-Blue
+        (255, 22, 28),    # Red
+        (255, 220, 130),  # Warm-White
+        (24, 235, 64),    # Green
+        (55, 195, 255),   # Ice-Blue
     )
     phase = int(t_sec * 3.0) % 4
 
@@ -83,13 +84,14 @@ def _render_string_lights(canvas: Any, t_sec: float) -> None:
         by = int(round(9.0 - 6.0 * (norm * norm))) + 2
         bulbs.append((bx, by, i % 4))
     for i, bx in enumerate((4, 9, 14, 20, 25, 29)):
-        by = int(round(15.0 + 4.0 * math.sin(bx * 0.24 + 0.5))) + 2
+        norm = (bx - 15.5) / 15.5
+        by = int(round(19.0 - 5.0 * (norm * norm))) + 2
         bulbs.append((bx, by, (i + 2) % 4))
 
     for bx, by, c_idx in bulbs:
         base_col = bulb_colors[c_idx]
         lit = c_idx == phase
-        _set_px(canvas, bx, by - 1, (90, 95, 105))  # socket
+        _set_px(canvas, bx, by - 1, (115, 125, 138))  # socket
         if lit:
             halo = (_c8(base_col[0] * 0.35), _c8(base_col[1] * 0.35), _c8(base_col[2] * 0.35))
             for hx, hy in ((bx - 1, by), (bx + 1, by), (bx, by + 2)):
@@ -97,7 +99,7 @@ def _render_string_lights(canvas: Any, t_sec: float) -> None:
             _set_px(canvas, bx, by, base_col)
             _set_px(canvas, bx, by + 1, _lerp(base_col, (255, 255, 255), 0.45))
         else:
-            dim = (_c8(base_col[0] * 0.32), _c8(base_col[1] * 0.32), _c8(base_col[2] * 0.32))
+            dim = (_c8(base_col[0] * 0.45), _c8(base_col[1] * 0.45), _c8(base_col[2] * 0.45))
             _set_px(canvas, bx, by, dim)
             _set_px(canvas, bx, by + 1, dim)
 
@@ -108,9 +110,9 @@ def _render_string_lights(canvas: Any, t_sec: float) -> None:
         step = int(swing_cyc * 8.0) % 4
         dx = (-1, 0, 1, 0)[step]
     for cy in range(19, 24):
-        _set_px(canvas, 16 + (dx if cy >= 21 else 0), cy, wire_dark)
+        _set_px(canvas, 16 + (dx if cy >= 21 else 0), cy, wire_main)
     lx = 16 + dx
-    _set_px(canvas, lx, 24, (105, 110, 120))
+    _set_px(canvas, lx, 24, (115, 125, 138))
     l_col = bulb_colors[(phase + 1) % 4]
     _set_px(canvas, lx, 25, l_col)
     _set_px(canvas, lx, 26, _lerp(l_col, (255, 255, 255), 0.4))
@@ -306,66 +308,78 @@ def _render_pixel_wreath(canvas: Any, t_sec: float) -> None:
 
 # 5. Reindeer Nose & Sleigh Silhouette
 def _render_reindeer_sleigh(canvas: Any, t_sec: float) -> None:
-    for y in range(26):
-        canvas.fill_rect(0, y, 32, 1, _lerp((6, 8, 34), (16, 20, 56), y / 25.0))
+    sky_top = (12, 18, 86)
+    sky_bot = (28, 38, 132)
+    for y in range(27):
+        canvas.fill_rect(0, y, 32, 1, _lerp(sky_top, sky_bot, y / 25.0))
 
     # Crescent moon
-    canvas.fill_rect(3, 3, 3, 3, (240, 235, 195))
-    canvas.set_pixel(5, 4, (8, 10, 38))
-    canvas.set_pixel(5, 3, (8, 10, 38))
+    canvas.fill_rect(3, 3, 3, 3, (255, 248, 205))
+    canvas.set_pixel(5, 3, _lerp(sky_top, sky_bot, 3 / 25.0))
+    canvas.set_pixel(5, 4, _lerp(sky_top, sky_bot, 4 / 25.0))
 
     # 2-layer parallax starfield
     for i in range(10):
         sx = int((i * 7 + 5 - t_sec * 2.5) % 32)
-        sy = (i * 5 + 2) % 22
-        _set_px(canvas, sx, sy, (95, 115, 165))
+        sy = (i * 5 + 2) % 21
+        _set_px(canvas, sx, sy, (165, 190, 245))
     for i in range(6):
         sx = int((i * 11 + 3 - t_sec * 6.0) % 32)
-        sy = (i * 7 + 4) % 20
-        tw = 180 + int(65 * math.sin(t_sec * 4.0 + i))
-        _set_px(canvas, sx, sy, (tw, tw, 245))
+        sy = (i * 7 + 4) % 19
+        tw = 215 + int(40 * math.sin(t_sec * 4.0 + i))
+        _set_px(canvas, sx, sy, (tw, tw, 255))
 
-    # Snowy treeline silhouette at bottom
-    canvas.fill_rect(0, 26, 32, 6, (10, 16, 36))
+    # Snowy ground & scrolling dark pine treeline silhouette at bottom
+    canvas.fill_rect(0, 27, 32, 1, (225, 240, 255))
+    canvas.fill_rect(0, 28, 32, 4, (180, 208, 245))
     for x in range(32):
         tx = int((x + t_sec * 8.0) % 32)
         h = 2 + (tx * 3 % 4)
-        canvas.fill_rect(x, 26 - h, 1, h, (16, 26, 48))
+        canvas.fill_rect(x, 27 - h, 1, h, (10, 24, 52))
 
     bob = int(round(math.sin(t_sec * 5.0)))
     sy = 14 + bob
 
     # Gold contrail behind sleigh
     for cx in range(0, 4):
-        fade = (cx + 1) / 4.0 * (0.6 + 0.4 * math.sin(t_sec * 12.0 + cx))
-        _set_px(canvas, cx, sy + 4, (_c8(255 * fade), _c8(205 * fade), _c8(55 * fade)))
+        fade = (cx + 1) / 4.0 * (0.65 + 0.35 * math.sin(t_sec * 12.0 + cx))
+        _set_px(canvas, cx, sy + 4, (_c8(255 * fade), _c8(215 * fade), _c8(55 * fade)))
 
-    # Sleigh silhouette & gold runner
-    canvas.fill_rect(4, sy + 1, 8, 3, (120, 18, 28))
-    canvas.fill_rect(6, sy - 1, 3, 2, (165, 25, 35))  # Santa
-    canvas.fill_rect(4, sy + 4, 9, 1, (215, 175, 60))
-    _set_px(canvas, 13, sy + 3, (215, 175, 60))
+    # Vivid red sleigh + Santa + gold runner
+    canvas.fill_rect(4, sy + 1, 8, 3, (235, 18, 28))
+    _set_px(canvas, 4, sy, (255, 65, 65))
+    _set_px(canvas, 4, sy + 1, (255, 65, 65))
+    _set_px(canvas, 11, sy + 1, (255, 65, 65))
+    canvas.fill_rect(6, sy - 1, 3, 2, (255, 24, 34))  # Santa coat/hat
+    _set_px(canvas, 6, sy - 2, (255, 255, 255))  # hat pom
+    _set_px(canvas, 7, sy, (255, 205, 150))  # face
+    _set_px(canvas, 8, sy, (255, 250, 240))  # beard
+    canvas.fill_rect(4, sy + 4, 9, 1, (255, 210, 45))
+    _set_px(canvas, 13, sy + 3, (255, 210, 45))
 
     # Rein line
-    _draw_line(canvas, 12, sy + 1, 19, sy + 1, (140, 120, 75))
+    _draw_line(canvas, 12, sy + 1, 19, sy + 1, (235, 195, 85))
 
-    # Leaping reindeer silhouette
+    # Warm chestnut leaping reindeer
     rx = 19
-    canvas.fill_rect(rx, sy + 1, 6, 3, (95, 58, 32))  # body
-    canvas.fill_rect(rx + 5, sy - 1, 3, 2, (110, 68, 38))  # head
-    _set_px(canvas, rx + 5, sy - 2, (165, 130, 85))  # antlers
-    _set_px(canvas, rx + 6, sy - 3, (165, 130, 85))
+    canvas.fill_rect(rx, sy + 1, 6, 3, (185, 98, 36))
+    canvas.fill_rect(rx, sy + 1, 6, 1, (215, 128, 52))
+    canvas.fill_rect(rx + 5, sy - 1, 3, 2, (205, 118, 48))
+    _set_px(canvas, rx + 5, sy - 2, (235, 185, 105))  # antlers
+    _set_px(canvas, rx + 6, sy - 3, (235, 185, 105))
+    _set_px(canvas, rx + 4, sy - 3, (235, 185, 105))
     if int(t_sec * 6.0) % 2 == 0:
-        _set_px(canvas, rx, sy + 4, (95, 58, 32))
-        _set_px(canvas, rx + 5, sy + 4, (95, 58, 32))
+        _set_px(canvas, rx, sy + 4, (165, 84, 28))
+        _set_px(canvas, rx + 5, sy + 4, (165, 84, 28))
     else:
-        _set_px(canvas, rx + 1, sy + 4, (95, 58, 32))
-        _set_px(canvas, rx + 4, sy + 4, (95, 58, 32))
+        _set_px(canvas, rx + 1, sy + 4, (165, 84, 28))
+        _set_px(canvas, rx + 4, sy + 4, (165, 84, 28))
 
-    # Pulsing bright red nose
-    pulse = 0.65 + 0.35 * math.sin(t_sec * 7.0)
-    _set_px(canvas, rx + 8, sy, (_c8(255 * pulse), 18, 22))
-    _set_px(canvas, rx + 9, sy, (_c8(110 * pulse), 8, 10))
+    # Blazing pulsing red Rudolph nose
+    p = 0.5 + 0.5 * math.sin(t_sec * 7.0)
+    _set_px(canvas, rx + 8, sy, (_c8(235 + 20 * p), _c8(15 + 60 * p), _c8(20 + 55 * p)))
+    if p > 0.65:
+        _set_px(canvas, rx + 9, sy, (255, 75, 75))
 
 
 # 6. Melting Candy Cane & Peppermint Swirl
