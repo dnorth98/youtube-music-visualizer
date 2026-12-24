@@ -5,7 +5,8 @@
 **/__pycache__
 **/*.pyc
 enclosure
-firmware
+firmware/tests
+firmware/README.md
 docs
 backend/tests
 README.md

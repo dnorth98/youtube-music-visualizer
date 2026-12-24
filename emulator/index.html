@@ -29,6 +29,15 @@
         <div class="topbar-actions">
           <button
             type="button"
+            id="btn-ota-banner"
+            class="icon-pill-btn ota-alert-pill hidden"
+            title="Firmware update available"
+          >
+            <span class="btn-dot ota-dot"></span>
+            <span id="ota-banner-text">Update</span>
+          </button>
+          <button
+            type="button"
             id="btn-preview-toggle"
             class="icon-pill-btn"
             aria-expanded="false"
@@ -354,6 +363,17 @@
             <span class="bright-label">High</span>
           </div>
           <p class="hint-muted">Synced to the Interstate 75 W hardware microphone.</p>
+        </div>
+
+        <div class="drawer-section" id="ota-section">
+          <div class="drawer-row-between">
+            <div class="field-label" style="margin:0">Device Firmware (OTA)</div>
+            <span id="ota-bundle-badge" class="badge">Bundle: —</span>
+          </div>
+          <div id="ota-device-list" class="ota-device-list"></div>
+          <p id="ota-section-hint" class="hint-muted">
+            Updates are pushed manually from here when a new Docker image bundles newer firmware.
+          </p>
         </div>
 
         <div class="drawer-section">

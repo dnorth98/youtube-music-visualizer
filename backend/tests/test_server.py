@@ -38,6 +38,10 @@ def test_static_ui_and_state_endpoints():
             "art-pack-buttons",
             "setup-wifi-password",
             "btn-toggle-setup-pw",
+            "btn-ota-banner",
+            "ota-section",
+            "ota-bundle-badge",
+            "ota-device-list",
         ):
             assert expected in root_resp.text
 
@@ -555,3 +559,109 @@ def test_art_pack_all_previews_auto_and_cross_pack_cycling():
         assert nxt.status_code == 200
         assert nxt.json()["settings"]["art_pack"] == ArtPack.ALL.value
         assert nxt.json()["settings"]["pixel_art_scene"] == PixelArtScene.AUTO.value
+
+
+def test_ota_manifest_file_serving_and_manual_push_lifecycle(tmp_path):
+    fw_dir = tmp_path / "firmware"
+    fw_dir.mkdir()
+    (fw_dir / "version.py").write_text(
+        'FIRMWARE_VERSION = "0.2.0"\n'
+        'OTA_ALLOWED_FILES = ("app.py", "version.py", "main.py")\n',
+        encoding="utf-8",
+    )
+    (fw_dir / "app.py").write_text("print('app v0.2.0')\n", encoding="utf-8")
+    (fw_dir / "main.py").write_text("print('immutable watchdog')\n", encoding="utf-8")
+
+    app = create_app(
+        initial_source=SourceMode.MOCK,
+        youtube_music_only=True,
+        enable_cast=False,
+        config_path=None,
+        firmware_dir=fw_dir,
+    )
+    with TestClient(app) as client:
+        # 1. Manifest lists allowlisted files and excludes main.py
+        m_resp = client.get("/api/ota/manifest")
+        assert m_resp.status_code == 200
+        manifest = m_resp.json()
+        assert manifest["available"] is True
+        assert manifest["version"] == "0.2.0"
+        assert len(manifest["build_id"]) == 12
+        names = [f["name"] for f in manifest["files"]]
+        assert names == ["app.py", "version.py"]
+        assert "main.py" not in names
+
+        # 2. File serving allows app.py and blocks main.py / traversal / unknown
+        assert client.get("/api/ota/file/app.py").status_code == 200
+        assert client.get("/api/ota/file/main.py").status_code == 404
+        assert client.get("/api/ota/file/../secret.py").status_code == 404
+        assert client.get("/api/ota/file/unknown.py").status_code == 404
+
+        # 3. Register device on older version -> update_available=True
+        reg = client.post(
+            "/api/devices/register",
+            json={
+                "device_id": "i75w-1",
+                "name": "Living Room",
+                "ip": "192.168.1.42",
+                "firmware_version": "0.1.0",
+                "capabilities": ["rgb888_art", "max9814_mic", "ota"],
+            },
+        )
+        assert reg.status_code == 200
+        state = client.get("/api/state").json()
+        assert state["firmware_available"]["version"] == "0.2.0"
+        assert len(state["devices"]) == 1
+        assert state["devices"][0]["update_available"] is True
+        assert state["devices"][0]["online"] is True
+
+        # 4. Manual push queues ota_job_id only for targeted device_id
+        push = client.post("/api/ota/push", json={"device_id": "i75w-1"})
+        assert push.status_code == 200
+        assert push.json()["devices"][0]["ota_status"] == "queued"
+
+        anon_np = client.get("/api/device/now-playing").json()
+        assert anon_np["ota_job_id"] is None
+
+        dev_np = client.get("/api/device/now-playing?device_id=i75w-1").json()
+        assert dev_np["ota_job_id"] == manifest["job_id"]
+
+        # 5. Status updates clear pending queue and update device state
+        st_dl = client.post(
+            "/api/ota/status",
+            json={
+                "device_id": "i75w-1",
+                "job_id": manifest["job_id"],
+                "status": "downloading",
+                "detail": "2 files",
+                "version": "0.2.0",
+            },
+        )
+        assert st_dl.status_code == 200
+        assert client.get("/api/device/now-playing?device_id=i75w-1").json()["ota_job_id"] is None
+
+        client.post(
+            "/api/ota/status",
+            json={
+                "device_id": "i75w-1",
+                "job_id": manifest["job_id"],
+                "status": "rebooting",
+                "version": "0.2.0",
+            },
+        )
+
+        # 6. Re-registering with matching version + build_id marks boot_ok & up to date
+        client.post(
+            "/api/devices/register",
+            json={
+                "device_id": "i75w-1",
+                "name": "Living Room",
+                "ip": "192.168.1.42",
+                "firmware_version": "0.2.0",
+                "firmware_build": manifest["build_id"],
+                "capabilities": ["rgb888_art", "max9814_mic", "ota"],
+            },
+        )
+        final_dev = client.get("/api/devices").json()["devices"][0]
+        assert final_dev["ota_status"] == "boot_ok"
+        assert final_dev["update_available"] is False

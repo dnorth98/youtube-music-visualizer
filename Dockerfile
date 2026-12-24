@@ -4,6 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     YTM_VIZ_CONFIG=/config/config.json \
     YTM_VIZ_EMULATOR_DIR=/app/emulator \
+    YTM_VIZ_FIRMWARE_DIR=/app/firmware \
     YTM_VIZ_PORT=8000
 
 WORKDIR /app
@@ -15,6 +16,7 @@ RUN apt-get update \
 COPY backend/pyproject.toml backend/requirements.txt ./backend/
 COPY backend/src ./backend/src
 COPY emulator ./emulator
+COPY firmware ./firmware
 
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir ./backend \

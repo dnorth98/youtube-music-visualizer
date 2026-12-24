@@ -725,7 +725,10 @@ def test_device_state_applies_compact_payloads_and_sync_client_404_fallback_and_
 
     client = SyncClient("http://192.168.1.50:8000", device_id="i75w-test")
     # Warm keep-alive socket first, then ECONNRESET on reused send retries once and succeeds
-    assert _run_coro(client.fetch_now_playing()) == {"ok": True, "path": "/api/device/now-playing"}
+    assert _run_coro(client.fetch_now_playing()) == {
+        "ok": True,
+        "path": "/api/device/now-playing?device_id=i75w-test",
+    }
     assert _run_coro(client.send_button("a")) == {"ok": True, "path": "/api/device/button/a"}
     assert sent_paths[-2:] == ["/api/device/button/a", "/api/device/button/a"]
 
@@ -741,7 +744,7 @@ def test_device_state_applies_compact_payloads_and_sync_client_404_fallback_and_
 
 
 def test_matrix_app_coalesces_button_b_and_guards_osd_echo():
-    import main as main_mod
+    import app as main_mod
 
     app = main_mod.MatrixApp.__new__(main_mod.MatrixApp)
     app.cfg = {"brightness": 0.95}
@@ -855,7 +858,7 @@ def test_matrix_app_coalesces_button_b_and_guards_osd_echo():
 
 
 def test_matrix_app_mode_specific_button_a_in_pixel_art_and_visualizer_only():
-    import main as main_mod
+    import app as main_mod
 
     app = main_mod.MatrixApp.__new__(main_mod.MatrixApp)
     app.cfg = {"brightness": 0.95}
@@ -936,7 +939,7 @@ def test_matrix_app_mode_specific_button_a_in_pixel_art_and_visualizer_only():
 
 
 def test_art_pack_sync_and_pack_scoped_button_a():
-    import main as main_mod
+    import app as main_mod
 
     state = DeviceState()
     assert state.art_pack == "CLASSIC"
@@ -1031,7 +1034,7 @@ def test_art_pack_sync_and_pack_scoped_button_a():
 
 def test_main_light_config_wifi_provision_unload_and_reuse(monkeypatch, tmp_path):
     import sys
-    import main as main_mod
+    import app as main_mod
 
     orig_wp = sys.modules.get("wifi_provision")
     try:
@@ -1149,7 +1152,7 @@ def test_device_state_remote_bands_parsing_and_expiration():
 
 
 def test_matrix_app_mic_gating_between_visualizer_and_visualizer_only(monkeypatch):
-    import main as main_mod
+    import app as main_mod
 
     async def _noop_sleep(_ms):
         return None

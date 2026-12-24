@@ -171,6 +171,7 @@ class DeviceState:
         self.remote_bands_fps = 30
         self.remote_bands_ms = 0
         self._interp_bands = [0.0] * 16
+        self.ota_job_id = None
 
         self._override_until_ms = {
             "display_mode": None,
@@ -212,6 +213,7 @@ class DeviceState:
         self.album = str(payload.get("album") or "")
         self.speaker = str(payload.get("speaker") or "")
         self.is_group = bool(payload.get("is_group", False))
+        self.ota_job_id = str(payload.get("ota_job_id") or "") or None
 
         pos = payload.get("position_sec")
         dur = payload.get("duration_sec")
@@ -628,12 +630,14 @@ class SyncClient:
         device_id,
         device_name="YTM Matrix",
         firmware_version="0.1.0",
+        firmware_build=None,
         timeout_sec=2.5,
     ):
         self.backend_url = (backend_url or "").strip().rstrip("/")
         self.device_id = device_id
         self.device_name = device_name
         self.firmware_version = firmware_version
+        self.firmware_build = firmware_build
         self.timeout_sec = timeout_sec
         self.host, self.port, self.base_path = parse_http_url(self.backend_url)
         self._addr = None
@@ -835,15 +839,38 @@ class SyncClient:
             "ip": ip_addr or "",
             "firmware_version": self.firmware_version,
             "matrix": {"width": 32, "height": 32},
-            "capabilities": ["rgb888_art", "max9814_mic"],
+            "capabilities": ["rgb888_art", "max9814_mic", "ota"],
         }
+        if self.firmware_build:
+            payload["firmware_build"] = self.firmware_build
         return await self._request_json(
             "POST", "/api/devices/register", json_body=payload, retries=1, idempotent=True
         )
 
     async def fetch_now_playing(self):
         """Poll `GET /api/device/now-playing`."""
-        return await self._request_json("GET", "/api/device/now-playing", retries=1, idempotent=True)
+        path = "/api/device/now-playing"
+        if self.device_id:
+            path = path + "?device_id=" + str(self.device_id)
+        return await self._request_json("GET", path, retries=1, idempotent=True)
+
+    async def report_ota_status(self, job_id, status, detail="", version_str=""):
+        """Best-effort `POST /api/ota/status` to report boot_ok or rollback."""
+        payload = {
+            "device_id": self.device_id,
+            "job_id": job_id or "",
+            "status": status,
+            "detail": detail or "",
+            "version": version_str or "",
+        }
+        return await self._request_json(
+            "POST",
+            "/api/ota/status",
+            json_body=payload,
+            retries=1,
+            idempotent=True,
+            timeout_sec=3.5,
+        )
 
     async def send_button(self, action):
         """Send button action via compact `/api/device/button/{action}` with 404 fallback."""

@@ -56,6 +56,11 @@
   const paletteSwatches = document.getElementById("palette-swatches");
   const configPathText = document.getElementById("config-path-text");
   const devicePayloadPre = document.getElementById("device-payload-json");
+  const otaBannerBtn = document.getElementById("btn-ota-banner");
+  const otaBannerText = document.getElementById("ota-banner-text");
+  const otaSection = document.getElementById("ota-section");
+  const otaBundleBadge = document.getElementById("ota-bundle-badge");
+  const otaDeviceList = document.getElementById("ota-device-list");
 
   let ws = null;
   let lastFrameBytes = null;
@@ -441,6 +446,122 @@
     }
   }
 
+  function renderFirmwareSection(devices, firmwareAvailable) {
+    if (!otaDeviceList || !otaBundleBadge) return;
+    const bundleVer = firmwareAvailable && firmwareAvailable.available ? firmwareAvailable.version : "";
+    otaBundleBadge.textContent = bundleVer ? `Bundle: v${bundleVer}` : "No bundle";
+
+    const list = Array.isArray(devices) ? devices : [];
+    const anyUpdate = list.some((d) => d.update_available);
+    if (otaBannerBtn && otaBannerText) {
+      otaBannerBtn.classList.toggle("hidden", !anyUpdate);
+      if (anyUpdate && bundleVer) {
+        otaBannerText.textContent = `Update v${bundleVer}`;
+      }
+    }
+
+    otaDeviceList.innerHTML = "";
+    if (list.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "hint-muted";
+      empty.textContent =
+        "No Interstate 75 W device connected yet. Once online, its firmware version and update controls appear here.";
+      otaDeviceList.appendChild(empty);
+      return;
+    }
+
+    for (const dev of list) {
+      const card = document.createElement("div");
+      card.className = "ota-device-card";
+
+      const supportsOta = Array.isArray(dev.capabilities) && dev.capabilities.includes("ota");
+      const inProgress = ["queued", "downloading", "rebooting"].includes(dev.ota_status);
+      const buildShort = dev.firmware_build ? ` (${dev.firmware_build.slice(0, 7)})` : "";
+      const statusDotCls = dev.online ? "playing" : "";
+
+      let versionBadge = `<span class="badge ota-badge-ok">Up to date</span>`;
+      if (dev.update_available) {
+        versionBadge = `<span class="badge ota-badge-update">Update available${
+          bundleVer ? ` → v${escapeHtml(bundleVer)}` : ""
+        }</span>`;
+      }
+
+      let btnLabel = "Up to date";
+      let btnDisabled = true;
+      let btnCls = "btn btn-secondary btn-sm";
+      if (!supportsOta) {
+        btnLabel = "USB Flash Needed";
+      } else if (inProgress) {
+        btnLabel =
+          dev.ota_status === "queued"
+            ? "Queued…"
+            : dev.ota_status === "downloading"
+            ? "Downloading…"
+            : "Rebooting…";
+      } else if (dev.update_available) {
+        btnLabel = "Push Update";
+        btnDisabled = false;
+        btnCls = "btn btn-primary btn-sm";
+      }
+
+      let statusLineHtml = "";
+      if (dev.ota_status && dev.ota_status !== "idle") {
+        const isOk = dev.ota_status === "boot_ok" || dev.ota_status === "up_to_date";
+        const isErr =
+          dev.ota_status === "error" ||
+          dev.ota_status === "rolled_back" ||
+          dev.ota_status === "rollback_blocked";
+        const cls = isOk ? "ota-status-ok" : isErr ? "ota-status-err" : "ota-status-warn";
+        const detail = dev.ota_detail ? ` — ${dev.ota_detail}` : "";
+        statusLineHtml = `<div class="ota-status-line ${cls}">Status: ${escapeHtml(
+          dev.ota_status
+        )}${escapeHtml(detail)}</div>`;
+      } else if (!supportsOta) {
+        statusLineHtml =
+          '<div class="ota-status-line ota-status-warn">Flash once via USB to enable Wi-Fi OTA updates.</div>';
+      }
+
+      card.innerHTML = `
+        <div class="ota-device-head">
+          <div class="speaker-main">
+            <span class="state-dot ${statusDotCls}"></span>
+            <div style="min-width:0">
+              <div class="speaker-title">${escapeHtml(dev.name || dev.device_id)}</div>
+              <div class="speaker-sub">${escapeHtml(dev.ip || "—")} • ${
+        dev.online ? "Online" : "Offline"
+      }</div>
+            </div>
+          </div>
+          ${versionBadge}
+        </div>
+        <div class="ota-device-actions">
+          <span class="ota-version-text">Running v${escapeHtml(
+            dev.firmware_version || "?"
+          )}${escapeHtml(buildShort)}</span>
+          <button type="button" class="${btnCls}" ${btnDisabled ? "disabled" : ""}>${escapeHtml(
+        btnLabel
+      )}</button>
+        </div>
+        ${statusLineHtml}
+      `;
+
+      const pushBtn = card.querySelector("button");
+      if (pushBtn && !btnDisabled) {
+        pushBtn.addEventListener("click", async () => {
+          pushBtn.disabled = true;
+          pushBtn.textContent = "Queuing…";
+          try {
+            await postJSON("/api/ota/push", { device_id: dev.device_id });
+          } catch {
+            pushBtn.disabled = false;
+            pushBtn.textContent = "Push Update";
+          }
+        });
+      }
+      otaDeviceList.appendChild(card);
+    }
+  }
+
   function applySnapshot(snapshot) {
     if (!snapshot) return;
     const {
@@ -558,6 +679,7 @@
     micSensitivityValue.textContent = `${(micSensPct / 100).toFixed(1)}×`;
 
     renderSpeakers(speakers || [], settings.selected_speaker_id ?? null, activeCount || 0);
+    renderFirmwareSection(snapshot.devices || [], snapshot.firmware_available || null);
 
     // Now Playing
     const isVisualizerOnly = settings.display_mode === "VISUALIZER_ONLY";
@@ -723,6 +845,14 @@
   });
 
   settingsOpenBtn.addEventListener("click", () => setSettingsOpen(true));
+  if (otaBannerBtn) {
+    otaBannerBtn.addEventListener("click", () => {
+      setSettingsOpen(true);
+      if (otaSection) {
+        otaSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+  }
   settingsCloseBtn.addEventListener("click", () => setSettingsOpen(false));
   settingsBackdrop.addEventListener("click", () => setSettingsOpen(false));
   if (toggleSetupPwBtn && setupWifiPwInput) {

@@ -34,6 +34,9 @@ from .models import (
     DeviceRegistrationRequest,
     DeviceRegistrationResponse,
     DisplayMode,
+    OtaManifest,
+    OtaPushRequest,
+    OtaStatusReport,
     PixelArtScene,
     PlayerState,
     RegisteredDevice,
@@ -44,6 +47,7 @@ from .models import (
     StateSnapshot,
     VisualizerStyle,
 )
+from .ota import OtaManager
 from .pixel_art import (
     ART_PACK_CATALOG,
     CONCRETE_ART_PACKS,
@@ -109,6 +113,7 @@ class VisualizerController:
         youtube_music_only: bool | None = None,
         enable_cast: bool = True,
         config_path: str | Path | None = None,
+        firmware_dir: str | Path | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self.enable_cast = enable_cast
@@ -124,9 +129,11 @@ class VisualizerController:
         self.remote_audio = RemoteAudioSyncManager(enabled=enable_cast)
         self.audio_engine = SimulatedAudioEngine()
         self.renderer = MatrixRenderer()
+        self.ota_manager = OtaManager(firmware_dir=firmware_dir)
         self._start_mono = time.monotonic()
         self._overlay_data: dict[str, Any] | None = None
         self._devices: dict[str, RegisteredDevice] = {}
+        self._pending_ota: dict[str, str] = {}
 
     def start(self) -> None:
         if self.enable_cast:
@@ -512,15 +519,40 @@ class VisualizerController:
 
     def register_device(self, req: DeviceRegistrationRequest) -> DeviceRegistrationResponse:
         """Register or refresh an Interstate 75 W LED matrix controller."""
+        manifest = self.ota_manager.get_manifest()
         with self._lock:
+            prev = self._devices.get(req.device_id)
+            ota_status = prev.ota_status if prev else "idle"
+            ota_detail = prev.ota_detail if prev else ""
+            ota_job_id = prev.ota_job_id if prev else None
+            ota_updated_at = prev.ota_updated_at if prev else None
+
+            if (
+                ota_status in {"queued", "downloading", "rebooting"}
+                and manifest.available
+                and not self.ota_manager.is_update_available(
+                    req.firmware_version, req.firmware_build, manifest
+                )
+            ):
+                ota_status = "boot_ok"
+                ota_detail = f"Updated to v{req.firmware_version}"
+                ota_job_id = None
+                ota_updated_at = time.time()
+                self._pending_ota.pop(req.device_id, None)
+
             self._devices[req.device_id] = RegisteredDevice(
                 device_id=req.device_id,
                 name=req.name,
                 ip=req.ip,
                 firmware_version=req.firmware_version,
+                firmware_build=req.firmware_build,
                 matrix=req.matrix,
                 capabilities=list(req.capabilities),
                 last_seen=time.time(),
+                ota_status=ota_status,
+                ota_detail=ota_detail,
+                ota_job_id=ota_job_id,
+                ota_updated_at=ota_updated_at,
             )
             settings = self.settings.model_copy(deep=True)
         return DeviceRegistrationResponse(
@@ -538,8 +570,74 @@ class VisualizerController:
 
     def get_devices(self) -> list[RegisteredDevice]:
         """Return currently registered Interstate 75 W devices."""
+        manifest = self.ota_manager.get_manifest()
+        now = time.time()
         with self._lock:
-            return [dev.model_copy(deep=True) for dev in self._devices.values()]
+            out: list[RegisteredDevice] = []
+            for dev in self._devices.values():
+                copy = dev.model_copy(deep=True)
+                copy.online = (now - copy.last_seen) < 35.0
+                copy.update_available = self.ota_manager.is_update_available(
+                    copy.firmware_version, copy.firmware_build, manifest
+                )
+                copy.ota_job_id = self._pending_ota.get(copy.device_id, copy.ota_job_id)
+                out.append(copy)
+            return out
+
+    def get_ota_manifest(self) -> OtaManifest:
+        return self.ota_manager.get_manifest()
+
+    def get_ota_file_path(self, filename: str) -> Path | None:
+        return self.ota_manager.resolve_file_path(filename)
+
+    def push_ota(self, device_id: str | None = None) -> StateSnapshot:
+        manifest = self.ota_manager.get_manifest()
+        if not manifest.available:
+            raise ValueError("No firmware bundle available")
+        with self._lock:
+            if device_id:
+                if device_id not in self._devices:
+                    raise KeyError(f"Unknown device: {device_id}")
+                targets = [device_id]
+            else:
+                if not self._devices:
+                    raise KeyError("No registered devices")
+                targets = list(self._devices.keys())
+
+            now = time.time()
+            for did in targets:
+                self._pending_ota[did] = manifest.job_id
+                dev = self._devices[did]
+                dev.ota_status = "queued"
+                dev.ota_job_id = manifest.job_id
+                dev.ota_detail = f"Queued v{manifest.version}"
+                dev.ota_updated_at = now
+        return self.get_snapshot()
+
+    def record_ota_status(self, report: OtaStatusReport) -> dict[str, Any]:
+        with self._lock:
+            dev = self._devices.get(report.device_id)
+            if dev is not None:
+                now = time.time()
+                dev.ota_status = report.status
+                dev.ota_detail = report.detail
+                dev.ota_updated_at = now
+                dev.last_seen = now
+                if report.status == "boot_ok" and report.version:
+                    dev.firmware_version = report.version
+                if report.status in {
+                    "downloading",
+                    "rebooting",
+                    "boot_ok",
+                    "up_to_date",
+                    "rolled_back",
+                    "rollback_blocked",
+                    "error",
+                }:
+                    self._pending_ota.pop(report.device_id, None)
+                    if report.status in {"boot_ok", "up_to_date", "rolled_back", "rollback_blocked", "error"}:
+                        dev.ota_job_id = None
+        return {"ok": True}
 
     def next_pixel_art(self) -> StateSnapshot:
         """Cycle through the 8-bit game art scenes of the active pack."""
@@ -652,6 +750,8 @@ class VisualizerController:
             current_pixel_art=current_art,
             cast_status=cast_status,
             cast_error=cast_error,
+            devices=self.get_devices(),
+            firmware_available=self.ota_manager.get_manifest(),
         )
 
     def get_snapshot(self) -> StateSnapshot:
@@ -660,10 +760,19 @@ class VisualizerController:
         )
         return self._build_snapshot(settings, speakers, active_count, np, overlay, current_art)
 
-    def get_device_payload(self, include_art: bool = False) -> DeviceNowPlayingPayload:
+    def get_device_payload(
+        self, include_art: bool = False, device_id: str | None = None
+    ) -> DeviceNowPlayingPayload:
         settings, _speakers, active_count, artwork, np, overlay, t_sec, _art = (
             self._resolve_context()
         )
+        ota_job_id: str | None = None
+        if device_id:
+            with self._lock:
+                dev = self._devices.get(device_id)
+                if dev is not None:
+                    dev.last_seen = time.time()
+                ota_job_id = self._pending_ota.get(device_id)
         art_b64 = None
         if include_art and artwork is not None:
             art_b64 = base64.b64encode(artwork.rgb32).decode("ascii")
@@ -723,6 +832,7 @@ class VisualizerController:
             remote_bands_fps=remote_bands_fps,
             remote_audio_source=remote_audio_source,
             overlay=overlay,
+            ota_job_id=ota_job_id,
         )
 
     def render_frame(self) -> tuple[bytes, float, StateSnapshot]:
@@ -829,12 +939,14 @@ def create_app(
     advertise_mdns: bool = False,
     mdns_port: int = 8000,
     advertise_ip: str | None = None,
+    firmware_dir: str | Path | None = None,
 ) -> FastAPI:
     controller = VisualizerController(
         initial_source=initial_source,
         youtube_music_only=youtube_music_only,
         enable_cast=enable_cast,
         config_path=config_path,
+        firmware_dir=firmware_dir,
     )
     emulator_dir = _resolve_emulator_dir()
     mdns_advertiser = (
@@ -964,8 +1076,36 @@ def create_app(
     @app.get("/api/device/now-playing", response_model=DeviceNowPlayingPayload)
     async def get_device_now_playing(
         include_art: bool = Query(default=False),
+        device_id: str | None = Query(default=None),
     ) -> DeviceNowPlayingPayload:
-        return controller.get_device_payload(include_art=include_art)
+        return controller.get_device_payload(include_art=include_art, device_id=device_id)
+
+    @app.get("/api/ota/manifest", response_model=OtaManifest)
+    async def get_ota_manifest() -> OtaManifest:
+        manifest = controller.get_ota_manifest()
+        if not manifest.available:
+            raise HTTPException(status_code=404, detail="No firmware bundle available")
+        return manifest
+
+    @app.get("/api/ota/file/{filename}")
+    async def get_ota_file(filename: str) -> FileResponse:
+        path = controller.get_ota_file_path(filename)
+        if path is None:
+            raise HTTPException(status_code=404, detail=f"Unknown or disallowed OTA file: {filename}")
+        return FileResponse(path, media_type="text/plain; charset=utf-8")
+
+    @app.post("/api/ota/push", response_model=StateSnapshot)
+    async def post_ota_push(payload: OtaPushRequest | None = None) -> StateSnapshot:
+        try:
+            return controller.push_ota(payload.device_id if payload else None)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/ota/status")
+    async def post_ota_status(report: OtaStatusReport) -> dict[str, Any]:
+        return controller.record_ota_status(report)
 
     @app.post("/api/device/settings", response_model=DeviceNowPlayingPayload)
     async def post_device_settings(payload: SettingsUpdate) -> DeviceNowPlayingPayload:
@@ -1039,6 +1179,19 @@ def create_app(
                     else None,
                     len(snapshot.speakers),
                     snapshot.cast_status,
+                    tuple(
+                        (
+                            d.device_id,
+                            d.firmware_version,
+                            d.firmware_build,
+                            d.ota_status,
+                            d.ota_detail,
+                            d.update_available,
+                            d.online,
+                        )
+                        for d in snapshot.devices
+                    ),
+                    snapshot.firmware_available.job_id if snapshot.firmware_available else None,
                 )
                 now_mono = time.monotonic()
                 if sig != last_state_sig or (now_mono - last_state_sent) >= 0.5:

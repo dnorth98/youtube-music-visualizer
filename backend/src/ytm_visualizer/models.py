@@ -239,6 +239,7 @@ class DeviceNowPlayingPayload(BaseModel):
     remote_bands_fps: int | None = None
     remote_audio_source: str | None = None
     overlay: SpeakerOverlay | None = None
+    ota_job_id: str | None = None
 
 
 class MatrixDimensions(BaseModel):
@@ -248,6 +249,41 @@ class MatrixDimensions(BaseModel):
     height: int = Field(default=32, ge=1)
 
 
+class OtaFileEntry(BaseModel):
+    """Single firmware file entry in the OTA manifest."""
+
+    name: str
+    sha256: str
+    size: int
+
+
+class OtaManifest(BaseModel):
+    """Bundled firmware manifest served to devices and the web UI."""
+
+    available: bool = False
+    version: str = ""
+    build_id: str = ""
+    job_id: str = ""
+    files: list[OtaFileEntry] = Field(default_factory=list)
+
+
+class OtaStatusReport(BaseModel):
+    """OTA progress/result reported by an Interstate 75 W unit."""
+
+    device_id: str = Field(min_length=1)
+    job_id: str = ""
+    status: str = Field(min_length=1)
+    detail: str = ""
+    version: str = ""
+    progress: float | None = None
+
+
+class OtaPushRequest(BaseModel):
+    """Manual OTA push trigger from the web UI."""
+
+    device_id: str | None = None
+
+
 class DeviceRegistrationRequest(BaseModel):
     """Registration payload sent by an Interstate 75 W unit on boot/Wi-Fi join."""
 
@@ -255,6 +291,7 @@ class DeviceRegistrationRequest(BaseModel):
     name: str = "Interstate 75 W"
     ip: str = ""
     firmware_version: str = "0.1.0"
+    firmware_build: str | None = None
     matrix: MatrixDimensions = Field(default_factory=MatrixDimensions)
     capabilities: list[str] = Field(default_factory=list)
 
@@ -266,9 +303,16 @@ class RegisteredDevice(BaseModel):
     name: str
     ip: str
     firmware_version: str
+    firmware_build: str | None = None
     matrix: MatrixDimensions
     capabilities: list[str]
     last_seen: float
+    ota_status: str = "idle"
+    ota_detail: str = ""
+    ota_job_id: str | None = None
+    ota_updated_at: float | None = None
+    update_available: bool = False
+    online: bool = True
 
 
 class DeviceRegistrationResponse(BaseModel):
@@ -333,3 +377,5 @@ class StateSnapshot(BaseModel):
     current_pixel_art: str = "mario"
     cast_status: str = "idle"
     cast_error: str | None = None
+    devices: list[RegisteredDevice] = Field(default_factory=list)
+    firmware_available: OtaManifest | None = None
