@@ -477,12 +477,13 @@ def test_art_pack_previews_switching_and_button_a_cycling():
             (ArtPack.BROFORCE, "RAMBRO"),
             (ArtPack.SCIFI, "LIGHTSABER"),
             (ArtPack.SYNTHWAVE, "OUTRUN_SUN"),
+            (ArtPack.CHRISTMAS, "STRING_LIGHTS"),
         ):
             resp = client.get(f"/api/pixel-art/previews?pack={pack.value}")
             assert resp.status_code == 200
             data = resp.json()
             assert data["pack"] == pack.value
-            assert len(data["packs"]) == 5
+            assert len(data["packs"]) == 6
             assert len(data["scenes"]) == 9
             assert data["scenes"][0]["id"] == expected_first
             assert len(data["scenes"][0]["frames_b64"]) == 10
@@ -518,10 +519,10 @@ def test_art_pack_all_previews_auto_and_cross_pack_cycling():
         assert resp.status_code == 200
         data = resp.json()
         assert data["pack"] == ArtPack.ALL.value
-        assert len(data["packs"]) == 5
-        assert len(data["scenes"]) == 36
+        assert len(data["packs"]) == 6
+        assert len(data["scenes"]) == 45
         assert data["scenes"][0]["id"] == "MARIO"
-        assert data["scenes"][-1]["id"] == "KITT_SCANNER"
+        assert data["scenes"][-1]["id"] == "PRESENT_TRAIN"
 
         upd = client.post(
             "/api/settings",
@@ -546,10 +547,10 @@ def test_art_pack_all_previews_auto_and_cross_pack_cycling():
         a_snap = a_resp.json()
         assert a_snap["settings"]["art_pack"] == ArtPack.ALL.value
         assert a_snap["settings"]["pixel_art_scene"] == PixelArtScene.RAMBRO.value
-        assert a_snap["overlay"]["total"] == 37
+        assert a_snap["overlay"]["total"] == 46
 
-        # Wrapping from KITT_SCANNER returns to AUTO while keeping ALL
-        client.post("/api/settings", json={"pixel_art_scene": "KITT_SCANNER"})
+        # Wrapping from PRESENT_TRAIN returns to AUTO while keeping ALL
+        client.post("/api/settings", json={"pixel_art_scene": "PRESENT_TRAIN"})
         nxt = client.post("/api/pixel-art/next")
         assert nxt.status_code == 200
         assert nxt.json()["settings"]["art_pack"] == ArtPack.ALL.value

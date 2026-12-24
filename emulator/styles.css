@@ -509,6 +509,7 @@ h1 {
 .segmented.three-up { grid-template-columns: repeat(3, 1fr); }
 .segmented.four-up { grid-template-columns: repeat(2, 1fr); }
 .segmented.five-up { grid-template-columns: repeat(3, 1fr); }
+.segmented.six-up { grid-template-columns: repeat(3, 1fr); }
 
 @media (min-width: 420px) {
   .segmented.five-up { grid-template-columns: repeat(5, 1fr); }
@@ -516,6 +517,7 @@ h1 {
 
 @media (min-width: 520px) {
   .segmented.four-up { grid-template-columns: repeat(4, 1fr); }
+  .segmented.six-up { grid-template-columns: repeat(6, 1fr); }
 }
 
 .seg-btn {

@@ -52,6 +52,17 @@ PACK_SCENES = {
         "RETRO_TV",
         "KITT_SCANNER",
     ),
+    "CHRISTMAS": (
+        "STRING_LIGHTS",
+        "COZY_HEARTH",
+        "SNOW_GLOBE",
+        "PIXEL_WREATH",
+        "REINDEER_SLEIGH",
+        "CANDY_CANE",
+        "PINE_TREE",
+        "WINDOW_CANDLE",
+        "PRESENT_TRAIN",
+    ),
 }
 
 ALL_SCENES = (
@@ -59,6 +70,7 @@ ALL_SCENES = (
     + PACK_SCENES["BROFORCE"]
     + PACK_SCENES["SCIFI"]
     + PACK_SCENES["SYNTHWAVE"]
+    + PACK_SCENES["CHRISTMAS"]
 )
 
 SCENE_OSD_LABELS = {
@@ -99,6 +111,15 @@ SCENE_OSD_LABELS = {
     "NEON_FLAMINGO": "FLAMINGO",
     "RETRO_TV": "RETRO TV",
     "KITT_SCANNER": "K.I.T.T.",
+    "STRING_LIGHTS": "LIGHTS",
+    "COZY_HEARTH": "HEARTH",
+    "SNOW_GLOBE": "GLOBE",
+    "PIXEL_WREATH": "WREATH",
+    "REINDEER_SLEIGH": "SLEIGH",
+    "CANDY_CANE": "CANDY",
+    "PINE_TREE": "TREE",
+    "WINDOW_CANDLE": "CANDLE",
+    "PRESENT_TRAIN": "TRAIN",
 }
 
 _PACK_MODULES = {
@@ -106,6 +127,7 @@ _PACK_MODULES = {
     "BROFORCE": "art_broforce",
     "SCIFI": "art_scifi",
     "SYNTHWAVE": "art_synthwave",
+    "CHRISTMAS": "art_christmas",
 }
 _ACTIVE_PACK_MOD_NAME = None
 _ACTIVE_PACK_MOD = None
@@ -142,6 +164,7 @@ def unload_packs(keep=None):
             and "art_broforce" not in sys.modules
             and "art_scifi" not in sys.modules
             and "art_synthwave" not in sys.modules
+            and "art_christmas" not in sys.modules
         ):
             _FAILED_PACK_NAME = None
             _FAILED_PACK_UNTIL_T = 0.0

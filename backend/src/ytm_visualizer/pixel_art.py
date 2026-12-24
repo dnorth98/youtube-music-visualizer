@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Protocol
 
-from . import art_pack_broforce, art_pack_scifi, art_pack_synthwave
+from . import art_pack_broforce, art_pack_christmas, art_pack_scifi, art_pack_synthwave
 from .models import ArtPack, PixelArtScene
 
 PIXEL_ART_CYCLE: tuple[PixelArtScene, ...] = (
@@ -39,6 +39,7 @@ ART_PACK_CATALOG: tuple[dict[str, str], ...] = (
     {"id": ArtPack.BROFORCE.value, "label": "Broforce"},
     {"id": ArtPack.SCIFI.value, "label": "Sci-Fi"},
     {"id": ArtPack.SYNTHWAVE.value, "label": "80s Neon"},
+    {"id": ArtPack.CHRISTMAS.value, "label": "Christmas"},
 )
 
 CONCRETE_ART_PACKS: tuple[ArtPack, ...] = (
@@ -46,6 +47,7 @@ CONCRETE_ART_PACKS: tuple[ArtPack, ...] = (
     ArtPack.BROFORCE,
     ArtPack.SCIFI,
     ArtPack.SYNTHWAVE,
+    ArtPack.CHRISTMAS,
 )
 
 PACK_SCENES: dict[ArtPack, tuple[PixelArtScene, ...]] = {
@@ -53,6 +55,7 @@ PACK_SCENES: dict[ArtPack, tuple[PixelArtScene, ...]] = {
     ArtPack.BROFORCE: tuple(PixelArtScene(s[0]) for s in art_pack_broforce.SCENES),
     ArtPack.SCIFI: tuple(PixelArtScene(s[0]) for s in art_pack_scifi.SCENES),
     ArtPack.SYNTHWAVE: tuple(PixelArtScene(s[0]) for s in art_pack_synthwave.SCENES),
+    ArtPack.CHRISTMAS: tuple(PixelArtScene(s[0]) for s in art_pack_christmas.SCENES),
 }
 
 PACK_CATALOG: dict[ArtPack, tuple[dict[str, str], ...]] = {
@@ -60,6 +63,7 @@ PACK_CATALOG: dict[ArtPack, tuple[dict[str, str], ...]] = {
     ArtPack.BROFORCE: tuple({"id": s[0], "label": s[1]} for s in art_pack_broforce.SCENES),
     ArtPack.SCIFI: tuple({"id": s[0], "label": s[1]} for s in art_pack_scifi.SCENES),
     ArtPack.SYNTHWAVE: tuple({"id": s[0], "label": s[1]} for s in art_pack_synthwave.SCENES),
+    ArtPack.CHRISTMAS: tuple({"id": s[0], "label": s[1]} for s in art_pack_christmas.SCENES),
 }
 
 ALL_PIXEL_ART_SCENES: tuple[PixelArtScene, ...] = tuple(
@@ -82,7 +86,7 @@ SCENE_OSD_LABELS: dict[str, str] = {
     "DUCK_HUNT": "DUCK",
     "BREAKOUT": "BREAKOUT",
 }
-for _pack_mod in (art_pack_broforce, art_pack_scifi, art_pack_synthwave):
+for _pack_mod in (art_pack_broforce, art_pack_scifi, art_pack_synthwave, art_pack_christmas):
     for _sid, _label, _osd in _pack_mod.SCENES:
         SCENE_OSD_LABELS[_sid] = _osd
 
@@ -1094,6 +1098,8 @@ def render_pixel_art(
     if art_pack_scifi.render_scene(canvas, sid, t_sec):
         return sid.lower()
     if art_pack_synthwave.render_scene(canvas, sid, t_sec):
+        return sid.lower()
+    if art_pack_christmas.render_scene(canvas, sid, t_sec):
         return sid.lower()
 
     if active == PixelArtScene.ZELDA_CAVE:

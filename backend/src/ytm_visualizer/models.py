@@ -65,6 +65,7 @@ class ArtPack(str, Enum):
     BROFORCE = "BROFORCE"
     SCIFI = "SCIFI"
     SYNTHWAVE = "SYNTHWAVE"
+    CHRISTMAS = "CHRISTMAS"
 
 
 class PixelArtScene(str, Enum):
@@ -109,6 +110,16 @@ class PixelArtScene(str, Enum):
     NEON_FLAMINGO = "NEON_FLAMINGO"
     RETRO_TV = "RETRO_TV"
     KITT_SCANNER = "KITT_SCANNER"
+    # Christmas
+    STRING_LIGHTS = "STRING_LIGHTS"
+    COZY_HEARTH = "COZY_HEARTH"
+    SNOW_GLOBE = "SNOW_GLOBE"
+    PIXEL_WREATH = "PIXEL_WREATH"
+    REINDEER_SLEIGH = "REINDEER_SLEIGH"
+    CANDY_CANE = "CANDY_CANE"
+    PINE_TREE = "PINE_TREE"
+    WINDOW_CANDLE = "WINDOW_CANDLE"
+    PRESENT_TRAIN = "PRESENT_TRAIN"
 
 
 class TextStyle(str, Enum):

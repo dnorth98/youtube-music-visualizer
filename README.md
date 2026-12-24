@@ -29,6 +29,7 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
 │   │   ├── art_pack_broforce.py  # Broforce 8-bit art pack (9 animated 32x32 scenes)
 │   │   ├── art_pack_scifi.py     # 8-Bit Sci-Fi & Movies pack (9 animated 32x32 scenes)
 │   │   ├── art_pack_synthwave.py # 80s Neon / Synthwave pack (9 animated 32x32 scenes)
+│   │   ├── art_pack_christmas.py # Christmas pack (9 animated 32x32 scenes)
 │   │   ├── artwork.py        # Bright LED color theme palettes (HSV/RGB)
 │   │   ├── audio_sync.py     # Remote YouTube Music FFT pre-computation (yt-dlp + ffmpeg) & procedural fallback
 │   │   ├── cast_monitor.py   # Passive, non-destructive Google Nest Cast discovery + playback tracking
@@ -37,7 +38,7 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
 │   │   ├── mdns.py           # Optional `_ytm-viz._tcp.local.` mDNS advertiser
 │   │   ├── mock_source.py    # Offline multi-speaker Nest + YouTube Music demo simulator
 │   │   ├── models.py         # Shared Pydantic v2 models & compact device payload schema
-│   │   ├── pixel_art.py      # 4 animated 8-bit art packs (Classic Arcade, Broforce, 8-Bit Sci-Fi, 80s Neon — 36 scenes)
+│   │   ├── pixel_art.py      # 5 animated 8-bit art packs (Classic Arcade, Broforce, 8-Bit Sci-Fi, 80s Neon, Christmas — 45 scenes)
 │   │   ├── renderer.py       # Pure-Python 32x32 RGB888 framebuffer + 3x5 font + animated icon OSDs
 │   │   └── server.py         # FastAPI REST endpoints + `/api/device/*` + 25 FPS WS emulator stream
 │   └── tests/                # Backend unit & API integration tests
@@ -70,6 +71,7 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
     ├── art_broforce.py       # Broforce 8-bit art pack (9 animated scenes, loaded lazily)
     ├── art_scifi.py          # 8-Bit Sci-Fi & Movies pack (9 animated scenes, loaded lazily)
     ├── art_synthwave.py      # 80s Neon / Synthwave pack (9 animated scenes, loaded lazily)
+    ├── art_christmas.py      # Christmas pack (9 animated scenes, loaded lazily)
     └── tests/                # Host-side MicroPython portability & firmware tests
 ```
 
@@ -78,11 +80,12 @@ Monorepo for capturing **YouTube Music** now-playing metadata and **Google Nest*
 - **3 Display Modes** (selectable in the web UI or cycled via **Button B**):
   1. **`YTM Vis` (`VISUALIZER`)**: Pure-black `#000000` background with crisp static flip-card (or scrolling) Track Title + Artist, centered pulsing `||` pause icon, 1 px bottom progress bar, and 16-band audio spectrum bars. Selecting `YTM Vis` when the pinned speaker is idle automatically switches to the first playing speaker—or plays a two-phase `YTM VIS` → sleeping-note `IDLE` OSD before returning to 8-bit art.
   2. **`Visualizer` (`VISUALIZER_ONLY`)**: Standalone audio-reactive visualizer for a turntable or ambient listening with **no Google Cast track info** and a subtle dim row-31 breathing floor glow when silent. Includes **4 styles**: **`Bars`**, **`Mirror`**, **`Dots`**, and **`Wave`**.
-  3. **`8-Bit Art` (`PIXEL_ART`)**: **4 switchable art packs** (app-selectable) totaling **36 animated 32×32 scenes**, each with 9 scenes + `AUTO` cycling (and an animated chasing-arrows `AUTO` OSD). Shown automatically whenever a pinned Nest speaker stops or goes idle:
+  3. **`8-Bit Art` (`PIXEL_ART`)**: **5 switchable art packs** (app-selectable) totaling **45 animated 32×32 scenes**, each with 9 scenes + `AUTO` cycling (and an animated chasing-arrows `AUTO` OSD). Shown automatically whenever a pinned Nest speaker stops or goes idle:
      - **Classic**: `Mario`, `Zelda Cave`, `Donkey Kong`, `Galaga`, `Space Invaders`, `Tetris`, `Pac-Man`, `Duck Hunt`, `Breakout`
      - **Broforce**: `Rambro`, `Chopper`, `Red Barrel`, `Freedom Eagle`, `Brominator`, `Brodator`, `The Brode`, `Checkpoint`, `Hellfire`
      - **8-Bit Sci-Fi**: `Lightsaber`, `DeLorean`, `Ghostbusters`, `Matrix Rain`, `TRON Cycles`, `E.T. Moon`, `T-Rex Storm`, `TARDIS`, `HAL 9000`
      - **80s Neon**: `Outrun Sun`, `Cassette`, `Boombox`, `Neon Palms`, `Vinyl Spin`, `Arcade Cab`, `Neon Flamingo`, `Retro TV`, `K.I.T.T.`
+     - **Christmas**: `String Lights`, `Cozy Hearth`, `Snow Globe`, `Pixel Wreath`, `Reindeer Sleigh`, `Candy Cane`, `Pine Tree`, `Window Candle`, `Present Train`
 - **Mode-Switch & Status Icon OSDs**:
   - Mode transitions flash synced 2.5 s icon overlays: red YouTube Music logo (`YTM VIS`), spinning wooden vinyl turntable (`VISUAL`), and mini falling-block Tetris (`8-BIT`).
   - Boot Wi-Fi connecting screen (`WIFI` / `1/3`) animates a 3-arc radar icon.
@@ -169,7 +172,7 @@ Optional environment variable overrides (`YTM_VIZ_*`):
 - `YTM_VIZ_SOURCE` (`CAST` | `MOCK`)
 - `YTM_VIZ_DISPLAY_MODE` (`VISUALIZER` | `VISUALIZER_ONLY` | `PIXEL_ART`)
 - `YTM_VIZ_COLOR_THEME` (`RAINBOW` | `NEON` | `CYBERPUNK` | `FIRE` | `OCEAN` | `YTM_RED`)
-- `YTM_VIZ_ART_PACK` (`CLASSIC` | `BROFORCE` | `SCIFI` | `SYNTHWAVE`)
+- `YTM_VIZ_ART_PACK` (`CLASSIC` | `BROFORCE` | `SCIFI` | `SYNTHWAVE` | `CHRISTMAS` | `ALL`)
 - `YTM_VIZ_PIXEL_ART_SCENE` (`AUTO` or any scene ID from the 4 art packs, e.g. `MARIO`, `RAMBRO`, `LIGHTSABER`, `OUTRUN_SUN`, ...)
 - `YTM_VIZ_TEXT_STYLE` (`STATIC` | `SCROLL`)
 - `YTM_VIZ_VISUALIZER_STYLE` *(configured via UI / Button A / `config.json`)*

@@ -631,14 +631,20 @@ def test_mode_switch_icon_overlays_and_theme_overlay():
         assert any(b > 0 for b in silent)
 
 
-def test_all_4_art_packs_render_animate_and_cycle_all_36_scenes():
+def test_all_5_art_packs_render_animate_and_cycle_all_45_scenes():
     renderer = MatrixRenderer()
     idle_np = NowPlaying(active=False, player_state=PlayerState.IDLE, source=SourceMode.MOCK)
     zeros = [0.0] * 16
 
-    assert len(ART_PACK_CATALOG) == 5
+    assert len(ART_PACK_CATALOG) == 6
     seen_all: set[PixelArtScene] = set()
-    for pack in (ArtPack.CLASSIC, ArtPack.BROFORCE, ArtPack.SCIFI, ArtPack.SYNTHWAVE):
+    for pack in (
+        ArtPack.CLASSIC,
+        ArtPack.BROFORCE,
+        ArtPack.SCIFI,
+        ArtPack.SYNTHWAVE,
+        ArtPack.CHRISTMAS,
+    ):
         scenes = get_pack_scenes(pack)
         assert len(scenes) == 9
         auto_seen = {
@@ -678,16 +684,16 @@ def test_all_4_art_packs_render_animate_and_cycle_all_36_scenes():
             assert any(b > 0 for b in f_a), f"{pack.value}/{scene.value} rendered blank"
             assert f_a != f_b, f"{pack.value}/{scene.value} did not animate"
 
-    assert len(seen_all) == 36
+    assert len(seen_all) == 45
 
     all_scenes = get_pack_scenes(ArtPack.ALL)
-    assert len(all_scenes) == 36
+    assert len(all_scenes) == 45
     auto_all = {
         resolve_scene(PixelArtScene.AUTO, i * SCENE_DURATION_SEC + 0.5, pack=ArtPack.ALL)
-        for i in range(36)
+        for i in range(45)
     }
     assert auto_all == seen_all
-    for idx in (0, 9, 18, 27):
+    for idx in (0, 9, 18, 27, 36):
         t0 = idx * SCENE_DURATION_SEC + 0.4
         fa = renderer.render(
             idle_np, None, zeros, zeros, DisplayMode.PIXEL_ART,

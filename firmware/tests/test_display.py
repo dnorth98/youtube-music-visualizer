@@ -433,12 +433,12 @@ def test_speaker_brightness_theme_mode_setup_and_wifi_screens():
         assert any(b > 0 for b in msg_buf[6 * 32 * 3 : 25 * 32 * 3])
 
 
-def test_all_4_art_packs_36_scenes_and_lazy_module_unloading():
+def test_all_5_art_packs_45_scenes_and_lazy_module_unloading():
     import sys
     import pixel_art
 
     disp = MatrixDisplay()
-    expected_packs = ("CLASSIC", "BROFORCE", "SCIFI", "SYNTHWAVE")
+    expected_packs = ("CLASSIC", "BROFORCE", "SCIFI", "SYNTHWAVE", "CHRISTMAS")
     assert tuple(pixel_art.PACK_SCENES.keys()) == expected_packs
 
     seen_ids = set()
@@ -466,7 +466,7 @@ def test_all_4_art_packs_36_scenes_and_lazy_module_unloading():
             assert any(b > 0 for b in f1), f"{pack_name}/{sid} produced blank frame"
             assert len({f1, f2, f3, f4}) >= 2, f"{pack_name}/{sid} did not animate"
 
-    assert len(seen_ids) == 36
+    assert len(seen_ids) == 45
 
     # No unbounded sprite cache in pixel_art
     assert not hasattr(pixel_art, "_SPRITE_CACHE")
@@ -511,22 +511,35 @@ def test_all_4_art_packs_36_scenes_and_lazy_module_unloading():
     assert "art_broforce" not in sys.modules
     assert "art_scifi" not in sys.modules
     assert "art_synthwave" not in sys.modules
+    assert "art_christmas" not in sys.modules
 
-    # Switching to non-art visualizer mode unloads all 4 art pack modules
+    disp.render_frame(
+        {"active": False, "display_mode": "PIXEL_ART", "art_pack": "CHRISTMAS", "pixel_art_scene": "AUTO", "brightness": 1.0},
+        [0.0] * 16,
+        t_sec=1.0,
+    )
+    assert "art_classic" not in sys.modules
+    assert "art_broforce" not in sys.modules
+    assert "art_scifi" not in sys.modules
+    assert "art_synthwave" not in sys.modules
+    assert "art_christmas" in sys.modules
+
+    # Switching to non-art visualizer mode unloads all 5 art pack modules
     disp.render_frame(
         {"active": True, "display_mode": "VISUALIZER_ONLY", "color_theme": "NEON", "brightness": 1.0},
         [0.4] * 16,
         t_sec=1.2,
     )
-    for mod_name in ("art_classic", "art_broforce", "art_scifi", "art_synthwave"):
+    for mod_name in ("art_classic", "art_broforce", "art_scifi", "art_synthwave", "art_christmas"):
         assert mod_name not in sys.modules
 
     # Pack-scoped cycling and OSD labels for new pack scenes
     assert next_pixel_art_scene("HELLFIRE", pack="BROFORCE") == ("AUTO", 0)
     assert next_pixel_art_scene("AUTO", t_sec=0.0, pack="SCIFI") == ("DELOREAN", 2)
     assert next_pixel_art_scene("MARIO", t_sec=0.0, pack="SYNTHWAVE") == ("CASSETTE", 2)
+    assert next_pixel_art_scene("STRING_LIGHTS", t_sec=0.0, pack="CHRISTMAS") == ("COZY_HEARTH", 2)
 
-    for sid in ("BROMINATOR", "HAL_9000", "KITT_SCANNER"):
+    for sid in ("BROMINATOR", "HAL_9000", "KITT_SCANNER", "REINDEER_SLEIGH"):
         osd_buf = bytes(
             disp.render_frame(
                 {"active": False, "display_mode": "PIXEL_ART", "brightness": 1.0},
@@ -642,7 +655,7 @@ def test_firmware_art_pack_all_rotates_all_packs_with_single_module_in_ram():
     import pixel_art
 
     disp = display.MatrixDisplay()
-    pack_mods = ("art_classic", "art_broforce", "art_scifi", "art_synthwave")
+    pack_mods = ("art_classic", "art_broforce", "art_scifi", "art_synthwave", "art_christmas")
     pixel_art.unload_packs()
     try:
         for idx, expected_mod in (
@@ -650,6 +663,7 @@ def test_firmware_art_pack_all_rotates_all_packs_with_single_module_in_ram():
             (9, "art_broforce"),
             (18, "art_scifi"),
             (27, "art_synthwave"),
+            (36, "art_christmas"),
         ):
             buf = bytes(
                 disp.render_frame(
@@ -669,6 +683,7 @@ def test_firmware_art_pack_all_rotates_all_packs_with_single_module_in_ram():
             assert loaded == [expected_mod]
 
         assert display.next_pixel_art_scene("BREAKOUT", 0.0, pack="ALL") == ("RAMBRO", 10)
-        assert display.next_pixel_art_scene("KITT_SCANNER", 0.0, pack="ALL") == ("AUTO", 0)
+        assert display.next_pixel_art_scene("KITT_SCANNER", 0.0, pack="ALL") == ("STRING_LIGHTS", 37)
+        assert display.next_pixel_art_scene("PRESENT_TRAIN", 0.0, pack="ALL") == ("AUTO", 0)
     finally:
         pixel_art.unload_packs()
