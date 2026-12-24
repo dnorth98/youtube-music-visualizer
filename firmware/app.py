@@ -671,6 +671,8 @@ class MatrixApp:
                 gc.collect()
             payload = await self.client.fetch_now_playing()
             if payload is not None:
+                if self._fail_streak >= 2:
+                    self._registered = False
                 self._fail_streak = 0
                 prev_sig = self.state.track_signature()
                 now_poll_ms = ticks_ms()
@@ -693,6 +695,8 @@ class MatrixApp:
                     elif self.state.remote_overlay is not None and not local_active:
                         self.local_osd = None
                         self.speaker_overlay = self.state.remote_overlay
+                    if self.state.needs_registration:
+                        self._registered = False
                     if (
                         self.state.ota_job_id
                         and self.state.ota_job_id not in self._ota_dismissed_jobs

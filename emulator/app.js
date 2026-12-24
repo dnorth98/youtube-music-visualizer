@@ -521,6 +521,11 @@
           '<div class="ota-status-line ota-status-warn">Flash once via USB to enable Wi-Fi OTA updates.</div>';
       }
 
+      const versionLabel =
+        !dev.firmware_version || dev.firmware_version === "unknown"
+          ? "Running unknown (syncing…)"
+          : `Running v${dev.firmware_version}${buildShort}`;
+
       card.innerHTML = `
         <div class="ota-device-head">
           <div class="speaker-main">
@@ -535,9 +540,7 @@
           ${versionBadge}
         </div>
         <div class="ota-device-actions">
-          <span class="ota-version-text">Running v${escapeHtml(
-            dev.firmware_version || "?"
-          )}${escapeHtml(buildShort)}</span>
+          <span class="ota-version-text">${escapeHtml(versionLabel)}</span>
           <button type="button" class="${btnCls}" ${btnDisabled ? "disabled" : ""}>${escapeHtml(
         btnLabel
       )}</button>

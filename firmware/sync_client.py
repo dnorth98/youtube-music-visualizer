@@ -172,6 +172,7 @@ class DeviceState:
         self.remote_bands_ms = 0
         self._interp_bands = [0.0] * 16
         self.ota_job_id = None
+        self.needs_registration = False
 
         self._override_until_ms = {
             "display_mode": None,
@@ -214,6 +215,7 @@ class DeviceState:
         self.speaker = str(payload.get("speaker") or "")
         self.is_group = bool(payload.get("is_group", False))
         self.ota_job_id = str(payload.get("ota_job_id") or "") or None
+        self.needs_registration = bool(payload.get("needs_registration", False))
 
         pos = payload.get("position_sec")
         dur = payload.get("duration_sec")

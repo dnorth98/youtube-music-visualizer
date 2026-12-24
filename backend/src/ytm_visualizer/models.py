@@ -240,6 +240,7 @@ class DeviceNowPlayingPayload(BaseModel):
     remote_audio_source: str | None = None
     overlay: SpeakerOverlay | None = None
     ota_job_id: str | None = None
+    needs_registration: bool = False
 
 
 class MatrixDimensions(BaseModel):

@@ -1,6 +1,6 @@
 """Interstate 75 W firmware version and OTA allowlist."""
 
-FIRMWARE_VERSION = "0.2.0"
+FIRMWARE_VERSION = "0.2.1"
 
 OTA_ALLOWED_FILES = (
     "app.py",

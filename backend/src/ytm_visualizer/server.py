@@ -8,13 +8,14 @@ import contextlib
 import json
 import mimetypes
 import os
+import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -34,6 +35,7 @@ from .models import (
     DeviceRegistrationRequest,
     DeviceRegistrationResponse,
     DisplayMode,
+    MatrixDimensions,
     OtaManifest,
     OtaPushRequest,
     OtaStatusReport,
@@ -134,6 +136,53 @@ class VisualizerController:
         self._overlay_data: dict[str, Any] | None = None
         self._devices: dict[str, RegisteredDevice] = {}
         self._pending_ota: dict[str, str] = {}
+        self._devices_path: Path | None = (
+            self.config_store.path.with_name("devices.json")
+            if self.config_store.path is not None
+            else None
+        )
+        self._load_devices()
+
+    def _load_devices(self) -> None:
+        if self._devices_path is None or not self._devices_path.exists():
+            return
+        try:
+            raw = json.loads(self._devices_path.read_text(encoding="utf-8"))
+        except Exception:
+            return
+        items = raw if isinstance(raw, list) else (raw.values() if isinstance(raw, dict) else [])
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            try:
+                dev = RegisteredDevice.model_validate(item)
+                self._devices[dev.device_id] = dev
+            except Exception:
+                continue
+
+    def _save_devices(self) -> None:
+        if self._devices_path is None:
+            return
+        with self._lock:
+            self._devices_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = (
+                json.dumps([dev.model_dump(mode="json") for dev in self._devices.values()], indent=2)
+                + "\n"
+            )
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=".devices-",
+                suffix=".tmp",
+                dir=str(self._devices_path.parent),
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(payload)
+                os.replace(tmp_name, self._devices_path)
+            except Exception:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
 
     def start(self) -> None:
         if self.enable_cast:
@@ -555,6 +604,7 @@ class VisualizerController:
                 ota_updated_at=ota_updated_at,
             )
             settings = self.settings.model_copy(deep=True)
+        self._save_devices()
         return DeviceRegistrationResponse(
             device_id=req.device_id,
             display_mode=settings.display_mode,
@@ -637,6 +687,7 @@ class VisualizerController:
                     self._pending_ota.pop(report.device_id, None)
                     if report.status in {"boot_ok", "up_to_date", "rolled_back", "rollback_blocked", "error"}:
                         dev.ota_job_id = None
+        self._save_devices()
         return {"ok": True}
 
     def next_pixel_art(self) -> StateSnapshot:
@@ -761,17 +812,37 @@ class VisualizerController:
         return self._build_snapshot(settings, speakers, active_count, np, overlay, current_art)
 
     def get_device_payload(
-        self, include_art: bool = False, device_id: str | None = None
+        self,
+        include_art: bool = False,
+        device_id: str | None = None,
+        client_ip: str = "",
     ) -> DeviceNowPlayingPayload:
         settings, _speakers, active_count, artwork, np, overlay, t_sec, _art = (
             self._resolve_context()
         )
         ota_job_id: str | None = None
+        needs_registration = False
         if device_id:
             with self._lock:
                 dev = self._devices.get(device_id)
                 if dev is not None:
                     dev.last_seen = time.time()
+                    if client_ip and not dev.ip:
+                        dev.ip = client_ip
+                    if dev.firmware_version == "unknown":
+                        needs_registration = True
+                else:
+                    self._devices[device_id] = RegisteredDevice(
+                        device_id=device_id,
+                        name="Interstate 75 W",
+                        ip=client_ip or "",
+                        firmware_version="unknown",
+                        firmware_build=None,
+                        matrix=MatrixDimensions(),
+                        capabilities=["rgb888_art", "max9814_mic", "ota"],
+                        last_seen=time.time(),
+                    )
+                    needs_registration = True
                 ota_job_id = self._pending_ota.get(device_id)
         art_b64 = None
         if include_art and artwork is not None:
@@ -833,6 +904,7 @@ class VisualizerController:
             remote_audio_source=remote_audio_source,
             overlay=overlay,
             ota_job_id=ota_job_id,
+            needs_registration=needs_registration,
         )
 
     def render_frame(self) -> tuple[bytes, float, StateSnapshot]:
@@ -1075,10 +1147,16 @@ def create_app(
 
     @app.get("/api/device/now-playing", response_model=DeviceNowPlayingPayload)
     async def get_device_now_playing(
+        request: Request,
         include_art: bool = Query(default=False),
         device_id: str | None = Query(default=None),
     ) -> DeviceNowPlayingPayload:
-        return controller.get_device_payload(include_art=include_art, device_id=device_id)
+        client_ip = request.client.host if request.client else ""
+        return controller.get_device_payload(
+            include_art=include_art,
+            device_id=device_id,
+            client_ip=client_ip,
+        )
 
     @app.get("/api/ota/manifest", response_model=OtaManifest)
     async def get_ota_manifest() -> OtaManifest:

@@ -665,3 +665,63 @@ def test_ota_manifest_file_serving_and_manual_push_lifecycle(tmp_path):
         final_dev = client.get("/api/devices").json()["devices"][0]
         assert final_dev["ota_status"] == "boot_ok"
         assert final_dev["update_available"] is False
+
+
+def test_ota_device_persistence_and_unregistered_poll_recovery(tmp_path):
+    cfg_path = tmp_path / "config.json"
+    fw_dir = tmp_path / "firmware"
+    fw_dir.mkdir()
+    (fw_dir / "version.py").write_text(
+        'FIRMWARE_VERSION = "0.2.1"\n'
+        'OTA_ALLOWED_FILES = ("app.py", "version.py")\n',
+        encoding="utf-8",
+    )
+    (fw_dir / "app.py").write_text("print('app v0.2.1')\n", encoding="utf-8")
+
+    # 1. Polling with device_id on a fresh backend auto-registers a provisional OTA-capable device
+    app1 = create_app(
+        initial_source=SourceMode.MOCK,
+        youtube_music_only=True,
+        enable_cast=False,
+        config_path=cfg_path,
+        firmware_dir=fw_dir,
+    )
+    with TestClient(app1) as client1:
+        np_orphan = client1.get("/api/device/now-playing?device_id=i75w-orphan").json()
+        assert np_orphan["needs_registration"] is True
+
+        devs = client1.get("/api/devices").json()["devices"]
+        assert len(devs) == 1
+        assert devs[0]["device_id"] == "i75w-orphan"
+        assert devs[0]["firmware_version"] == "unknown"
+        assert devs[0]["update_available"] is True
+        assert "ota" in devs[0]["capabilities"]
+
+        # Full registration clears needs_registration and persists devices.json
+        client1.post(
+            "/api/devices/register",
+            json={
+                "device_id": "i75w-orphan",
+                "name": "Studio Matrix",
+                "ip": "192.168.1.77",
+                "firmware_version": "0.2.0",
+                "capabilities": ["rgb888_art", "max9814_mic", "ota"],
+            },
+        )
+        assert client1.get("/api/device/now-playing?device_id=i75w-orphan").json()["needs_registration"] is False
+        assert (tmp_path / "devices.json").exists()
+
+    # 2. Fresh backend instance reloads persisted devices.json across restarts
+    app2 = create_app(
+        initial_source=SourceMode.MOCK,
+        youtube_music_only=True,
+        enable_cast=False,
+        config_path=cfg_path,
+        firmware_dir=fw_dir,
+    )
+    with TestClient(app2) as client2:
+        devs2 = client2.get("/api/devices").json()["devices"]
+        assert len(devs2) == 1
+        assert devs2[0]["name"] == "Studio Matrix"
+        assert devs2[0]["firmware_version"] == "0.2.0"
+        assert devs2[0]["update_available"] is True
